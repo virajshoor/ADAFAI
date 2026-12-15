@@ -435,6 +435,75 @@ export const MIN_WORDS_FOR_VERDICT = 150;
 
 import { MODEL as HC3 } from "./hc3_weights.js";
 
+import { MODEL as ABSTRACTS } from "./abstract_weights.js";
+
+// ASCII word buckets match zlib.crc32 in adafai.abstracts.
+function wordBucket(word) {
+  let crc = -1;
+  for (const ch of word) {
+    crc ^= ch.charCodeAt(0);
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return ((~crc) >>> 0) % ABSTRACTS.buckets.length;
+}
+
+function classifyAbstract(text, { stylometry: s, discourse: d }) {
+  const tokens = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const n = Math.max(1, tokens.length);
+  const size = Math.max(1, [...text].length);
+  const sizes = tokens.map((t) => t.length);
+  const counts = new Map();
+  for (const word of tokens) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const values = {
+    sentence_length_cv: s.sentence_length_cv,
+    lexical_diversity_mattr: s.lexical_diversity_mattr,
+    repeated_trigram_ratio: s.repeated_trigram_ratio,
+    ai_phrase_density_per_1000w: Math.min(20, s.ai_phrase_density_per_1000w),
+    punctuation_entropy: s.punctuation_entropy,
+    negation_pivots_per_1000w: Math.min(20, d.negation_pivots_per_1000w),
+    tricolons_per_1000w: Math.min(20, d.tricolons_per_1000w),
+    self_qa_per_1000w: Math.min(20, d.self_qa_per_1000w),
+    digit_share: (text.match(/[0-9]/g) ?? []).length / size,
+    uppercase_share: (text.match(/[A-Z]/g) ?? []).length / size,
+    mean_word_length: sizes.reduce((a, b) => a + b, 0) / n,
+    long_word_share: sizes.filter((x) => x > 7).length / n,
+    short_word_share: sizes.filter((x) => x === 1).length / n,
+  };
+  const terms = {};
+  let z = ABSTRACTS.intercept;
+  for (const [key, coef] of Object.entries(ABSTRACTS.coefficients)) {
+    if (key.startsWith("frequency ")) {
+      const field = key.slice("frequency ".length);
+      values[key] = /^[a-z]/.test(field)
+        ? field.split(" ").reduce((c, w) => c + (counts.get(w) ?? 0), 0) / n
+        : countOccurrences(text, field) / size;
+    }
+    const term = (values[key] - ABSTRACTS.means[key]) * coef;
+    terms[key] = round4(term);
+    z += term;
+  }
+  const bins = new Set([...counts.keys()].filter((w) => w.length > 1).map(wordBucket));
+  const words = [...bins].sort((a, b) => a - b)
+    .reduce((a, i) => a + ABSTRACTS.buckets[i], 0) / Math.sqrt(Math.max(1, bins.size));
+  terms.word_patterns = round4(words);
+  z += words;
+  const score = round4(1 / (1 + Math.exp(-Math.max(-50, Math.min(z, 50)))));
+  return {
+    score,
+    verdict: score > ABSTRACTS.ai_above ? "likely AI-generated" :
+      score < ABSTRACTS.human_below ? "likely human" : "uncertain",
+    note: "Fitted on RAID research abstracts and their paraphrases. Not validated for essays or general prose. This is not proof of authorship.",
+    profile_details: {
+      logit_contributions: terms,
+      intercept: ABSTRACTS.intercept,
+      human_below: ABSTRACTS.human_below,
+      ai_above: ABSTRACTS.ai_above,
+    },
+  };
+}
+
 function classifyHC3({ stylometry: s, discourse: d }) {
   const values = {
     sentence_length_cv: s.sentence_length_cv,
@@ -469,7 +538,7 @@ function classifyHC3({ stylometry: s, discourse: d }) {
 }
 
 export function analyze(text, profile = "general") {
-  if (!["general", "hc3"].includes(profile)) throw new Error("Unknown profile");
+  if (!["general", "hc3", "abstracts"].includes(profile)) throw new Error("Unknown profile");
   const signals = { stylometry: analyzeStylometry(text), unicode: analyzeUnicode(text),
                     discourse: analyzeDiscourse(text) };
   // Discourse is weighted on par with stylometry on purpose: the surface
@@ -503,6 +572,7 @@ export function analyze(text, profile = "general") {
   result.note = verdict === "insufficient evidence"
     ? reason + " No authorship score; details are descriptive only."
     : "Heuristic ensemble with unfitted weights - triage signal, not proof. Never use as sole evidence in an academic-integrity or disciplinary decision.";
+  if (profile === "abstracts" && !reason) Object.assign(result, classifyAbstract(text, signals));
   if (profile === "hc3" && !reason) Object.assign(result, classifyHC3(signals));
   if (signals.unicode.flags.length) result.provenance_flags = signals.unicode.flags;
   return result;

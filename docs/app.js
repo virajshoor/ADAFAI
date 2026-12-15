@@ -62,7 +62,7 @@ async function runAnalysis() {
   renderSignals(result);
   const abstained = result.score === null;
   $("reasonsCard").hidden = abstained;
-  $("sentencesCard").hidden = abstained || result.profile === "hc3";
+  $("sentencesCard").hidden = abstained || result.profile !== "general";
   if (!abstained) renderWhy(result, text);
   if (!$("sentencesCard").hidden) renderDocument(text, analyzeSpans(text));
 
@@ -94,8 +94,11 @@ function renderWhy(result, text) {
   const details = result.profile_details;
   info.hidden = !details;
   if (details) {
-    info.textContent = `HC3 contributions relative to training averages (logit units; intercept ${details.intercept.toFixed(3)}). The index is uncertain from ${details.human_below} to ${details.ai_above}. Component scores below are descriptive, not votes.`;
-    for (const [key, value] of Object.entries(details.logit_contributions)) {
+    const title = result.profile === "abstracts" ? "RAID abstract" : "HC3";
+    info.textContent = `${title} contributions relative to training averages (logit units; intercept ${details.intercept.toFixed(3)}). The index is uncertain from ${details.human_below} to ${details.ai_above}. Component scores below are descriptive, not votes.`;
+    const contributions = Object.entries(details.logit_contributions)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    for (const [key, value] of contributions) {
       if (!value) continue;
       (value > 0 ? ai : human).push(`${key.replaceAll("_", " ")}: ${value > 0 ? "+" : ""}${value}`);
     }

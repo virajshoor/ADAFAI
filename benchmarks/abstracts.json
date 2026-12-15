@@ -1,0 +1,109 @@
+{
+  "general": {
+    "none": {
+      "auroc_scored": 0.703043,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 82,
+        "likely human": 269,
+        "uncertain": 6
+      },
+      "machine_source": {
+        "insufficient evidence": 161,
+        "likely human": 152,
+        "uncertain": 44
+      },
+      "scored": 471
+    },
+    "paraphrase": {
+      "auroc_scored": 0.662134,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 113,
+        "likely human": 233,
+        "uncertain": 11
+      },
+      "machine_source": {
+        "insufficient evidence": 159,
+        "likely human": 173,
+        "uncertain": 25
+      },
+      "scored": 442
+    },
+    "training_documents": 0
+  },
+  "groups": 1763,
+  "original_only": {
+    "none": {
+      "auroc_scored": 0.980909,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 82,
+        "likely AI-generated": 10,
+        "likely human": 13,
+        "uncertain": 252
+      },
+      "machine_source": {
+        "insufficient evidence": 161,
+        "likely AI-generated": 178,
+        "likely human": 1,
+        "uncertain": 17
+      },
+      "scored": 471
+    },
+    "paraphrase": {
+      "auroc_scored": 0.927585,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 113,
+        "likely AI-generated": 4,
+        "likely human": 20,
+        "uncertain": 220
+      },
+      "machine_source": {
+        "insufficient evidence": 159,
+        "likely AI-generated": 104,
+        "likely human": 2,
+        "uncertain": 92
+      },
+      "scored": 442
+    },
+    "training_documents": 1398
+  },
+  "with_rewrites": {
+    "none": {
+      "auroc_scored": 0.983321,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 82,
+        "likely AI-generated": 5,
+        "likely human": 135,
+        "uncertain": 135
+      },
+      "machine_source": {
+        "insufficient evidence": 161,
+        "likely AI-generated": 164,
+        "uncertain": 32
+      },
+      "scored": 471
+    },
+    "paraphrase": {
+      "auroc_scored": 0.944983,
+      "documents": 714,
+      "human_source": {
+        "insufficient evidence": 113,
+        "likely AI-generated": 5,
+        "likely human": 92,
+        "uncertain": 147
+      },
+      "machine_source": {
+        "insufficient evidence": 159,
+        "likely AI-generated": 139,
+        "likely human": 2,
+        "uncertain": 57
+      },
+      "scored": 442
+    },
+    "training_documents": 2753
+  }
+}

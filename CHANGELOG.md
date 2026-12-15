@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Research abstracts and rewrites
+
+* Add an opt-in, locally scored research-abstract profile to Python, CLI and browser. Train on paired originals and paraphrases of both human and machine sources, with an explicit uncertainty band.
+* Publish the grouped RAID reproduction, a no-augmentation comparison, and source-level false positives, coverage and limitations. Do not apply the model to general writing by default.
+
 ### Local peer comparison
 
 * Add a checksum-pinned, offline RoBERTa comparison for HC3 in Python and the CLI. Make opposing directions uncertain and preserve input-quality abstentions.

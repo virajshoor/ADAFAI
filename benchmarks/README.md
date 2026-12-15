@@ -84,3 +84,32 @@ On this **small, exploratory** 128-pair test subset, 242 of 256 answers received
 | HC3 with peer agreement | 0.987767 |
 
 RoBERTa alone ranked these answers best. The optional agreement rule improved over HC3 alone, not over standalone RoBERTa. Using the development rule, the combined profile called 107/128 generated answers likely AI and flagged 0/128 human answers, versus 51 and 1 without the peer. The combined profile returned 38 uncertain and 14 insufficient-evidence results. Zero observed false positives here does **not** establish zero risk. The peer was selected and inspected on this corpus; pretraining overlap cannot be ruled out. Do not extrapolate to new models or paraphrases. See [peer.json](peer.json) for exact counts.
+
+## Research abstracts: robustness to paraphrasing
+
+This is an internal experiment on the **labeled training portion** of [RAID by Dugan et al. (ACL 2024)](https://aclanthology.org/2024.acl-long.674/), not an official RAID test score. The [MIT dataset](https://huggingface.co/datasets/liamdugan/raid) and [authors' repository](https://github.com/liamdugan/raid) include actual adversarial paraphrases of both human and machine originals. We use those released examples locally, not a commercial “humanizer” or anyone's private text. A rewritten human answer is a **human-source control**, not an untouched human document. The target is the source lineage prior to the rewrite.
+
+Recreate the profile (overwrites both generated weight files) with the training dependencies described above. The complete CSV is over 11 GB; only two exact ranges are needed, about 100 MB total.
+
+```bash
+mkdir -p /tmp/adafai-raid
+for r in 0-49999999 205000000-254999999; do
+  curl -fL --range "$r" --max-filesize 50000000 \
+    'https://huggingface.co/datasets/liamdugan/raid/resolve/865cac74188466cb0c3b7574a10204007b57a459/train.csv' \
+    -o "/tmp/adafai-raid/abstracts-$r.csv"
+done
+python -m benchmarks.raid /tmp/adafai-raid
+python tests/test_abstracts.py
+```
+
+* Verify SHA-256, discard incomplete boundary records, select abstracts only. Match each paraphrase by its original ID. For each human source ID, select exactly one machine counterpart by the smallest SHA-256 of its generation ID. The possible generators in these slices are GPT-2, Llama Chat, Mistral, Mistral Chat, MPT and MPT Chat.
+* Prefer the first source in sorted ID order when a normalized duplicate would leak across groups. Exclude incomplete and duplicate quartets. All four versions of a given source stay together. Split by the first eight hexadecimal digits of SHA-256(source ID) modulo ten, using the same 60/20/20 bucket rule as above. 1,763 groups remain; 357 are test groups.
+* The classifier combines style and word-pattern features. Along with the eight core measurements, use length, case, punctuation and common word frequencies, plus the presence of lowercase ASCII words with at least two letters, hashed with CRC32 into 8,192 buckets. Normalize each document's binary bucket vector to length 10. A class-balanced logistic regression (C = 0.25) uses standardized style features. The exported arrays contain numbers, not the corpus. Individual word coefficients are not explanations: hash collisions are possible.
+* Compare two otherwise identical fits: 1,398 eligible training originals versus 2,753 eligible originals and rewrites. For both, apply the same 1% development tail procedure as above separately for originals and paraphrases. Use the wider combined uncertainty band (lowest lower cutoff, highest upper cutoff). The shipped model uses the augmented fit. The 1% development target is **not** a guarantee on test data. Scores are omitted under the same input-quality rules in all three methods.
+
+| Test variant | Scored / total | General AUROC | Originals-only fit | Fit with rewrites |
+|---|---:|---:|---:|---:|
+| Original | 471 / 714 | 0.703043 | 0.980909 | 0.983321 |
+| Paraphrased | 442 / 714 | 0.662134 | 0.927585 | 0.944983 |
+
+Augmentation raised the number of paraphrased machine sources flagged from 104 to 139 of 357, while human-source flags went from 4 to 5 of 357. On originals it lowered machine flags from 178 to 164 and human flags from 10 to 5. With the shipped profile, 243 originals and 272 rewrites abstained; a further 167 originals and 204 rewrites were uncertain. See [abstracts.json](abstracts.json) for counts. Within each row the three methods score the same documents, but originals and rewrites can differ in eligibility. The method is not validated on general prose, student essays, other generators or arbitrary rewriting tools.
