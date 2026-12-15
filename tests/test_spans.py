@@ -37,12 +37,14 @@ def test_reasons_name_the_actual_phrase():
     assert any("delve" in r for r in delve["reasons"])
 
 
-def test_invisible_character_overrides_statistical_score():
+def test_invisible_character_does_not_override_low_confidence():
     result = analyze_spans("Perfectly ordinary short line.\u200b With a stowaway.")
     hit = next(s for s in result["sentences"]
                if any("ZERO WIDTH SPACE" in r for r in s["reasons"]))
-    assert hit["score"] >= 0.85
-    assert not hit["low_confidence"]
+    clean = analyze_spans("Perfectly ordinary short line. With a stowaway.")
+    assert hit["score"] == clean["sentences"][1]["score"]
+    assert hit["low_confidence"]
+    assert result["flagged"] == 0
 
 
 def test_short_sentence_is_low_confidence():
@@ -65,7 +67,7 @@ def test_empty_text_does_not_crash():
 if __name__ == "__main__":
     test_mixed_document_localizes_ai_section()
     test_reasons_name_the_actual_phrase()
-    test_invisible_character_overrides_statistical_score()
+    test_invisible_character_does_not_override_low_confidence()
     test_short_sentence_is_low_confidence()
     test_offsets_index_original_text()
     test_empty_text_does_not_crash()

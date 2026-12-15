@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { analyze, analyzeDiscourse, analyzeSpans, analyzeStylometry, mattr } from "../docs/detector.js";
+import { analyze, analyzeDiscourse, analyzeSpans, analyzeStylometry, analyzeUnicode, mattr, phraseMatches, wordCount } from "../docs/detector.js";
 
 const fixture = (name) =>
   readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8");
@@ -73,12 +73,13 @@ const HUMAN_LIKE =
   assert.ok(Math.min(...aiScores) > Math.max(...humanScores), { aiScores, humanScores });
 }
 
-// spans: invisible character overrides statistical score, with a named reason
+// spans: formatting remains visible without overriding low confidence
 {
   const r = analyzeSpans("Perfectly ordinary short line.\u200b With a stowaway.");
   const hit = r.sentences.find((s) => s.reasons.some((x) => x.includes("ZERO WIDTH SPACE")));
-  assert.ok(hit.score >= 0.85);
-  assert.equal(hit.low_confidence, false);
+  assert.equal(hit.score, analyzeSpans("Perfectly ordinary short line. With a stowaway.").sentences[1].score);
+  assert.equal(hit.low_confidence, true);
+  assert.equal(r.flagged, 0);
 }
 
 // spans: offsets index the original text (needed for in-place highlighting)
@@ -149,4 +150,19 @@ const HUMAN_MULTI =
   assert.ok(pivot.reasons.some((x) => x.includes("negation pivot")));
 }
 
+// Count each real phrase once; avoid calling other languages evasion.
+{
+  assert.deepEqual(phraseMatches("Robustly, we delve   into a rich tapestry; boasts."),
+    ["delve into", "rich tapestry", "boasts"]);
+  assert.equal(wordCount("They’re in a café. ''"), 4);
+  assert.equal(analyzeUnicode("Мой текст. Greek: Αθήνα.").score, 0);
+  assert.equal(Object.keys(analyzeUnicode("xΑx xАx").homoglyphs).length, 2);
+  assert.equal(analyzeSpans("Literal \uE000 stays.").sentences[0].text, "Literal \uE000 stays.");
+  for (const input of ["", "’ '".repeat(200), "it’s ".repeat(149), "да ".repeat(160),
+                       "a tiny loop. ".repeat(80)]) {
+    assert.equal(analyze(input).verdict, "insufficient evidence");
+    assert.equal(analyze(input).score, null);
+  }
+  assert.equal(analyze(HUMAN_MULTI).score, analyze("👩‍💻 " + HUMAN_MULTI).score);
+}
 console.log("ok");

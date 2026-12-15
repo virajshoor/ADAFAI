@@ -10,7 +10,7 @@
  * browser and are intentionally absent - the UI says so.
  */
 
-const WORD_RE = /[A-Za-z']+/g;
+const WORD_RE = /\p{L}[\p{L}\u0300-\u036f]*(?:['’]\p{L}[\p{L}\u0300-\u036f]*)*/gu;
 const SENT_RE = /[^.!?]+[.!?]+|[^.!?]+$/gd;
 const PUNCT_CHARS = ".,;:!?—–-\"'()";
 
@@ -37,8 +37,27 @@ export const AI_TELL_PHRASES = [
   "as an ai language model", "vibrant",
 ];
 
+function normalize(text) {
+  return text.normalize("NFC").toLowerCase().replaceAll("’", "'");
+}
+
 function words(text) {
-  return text.toLowerCase().match(WORD_RE) ?? [];
+  return normalize(text).match(WORD_RE) ?? [];
+}
+
+export function wordCount(text) {
+  return words(text).length;
+}
+
+// Prefer a single longest match over double-counting nested phrases.
+const phraseAlternatives = [...AI_TELL_PHRASES].sort((a, b) => b.length - a.length)
+  .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(" ", "\\s+")).join("|");
+const phraseRe = new RegExp(
+  "(?<![\\p{L}\\p{N}_])(?:" + phraseAlternatives + ")(?![\\p{L}\\p{N}_])", "gu",
+);
+
+export function phraseMatches(text) {
+  return [...normalize(text).matchAll(phraseRe)].map((m) => m[0].replace(/\s+/g, " "));
 }
 
 function protect(text) {
@@ -54,7 +73,7 @@ export function sentenceSpans(text) {
   for (const m of restored.matchAll(SENT_RE)) {
     if (m[0].trim()) {
       spans.push({ start: m.indices[0][0], end: m.indices[0][1],
-                   text: m[0].replaceAll(PLACEHOLDER, ".").trim() });
+                   text: text.slice(m.indices[0][0], m.indices[0][1]).trim() });
     }
   }
   return spans;
@@ -124,8 +143,7 @@ function countOccurrences(haystack, needle) {
 
 function aiPhraseDensity(text, wordCount) {
   if (wordCount === 0) return 0.0;
-  const low = text.toLowerCase();
-  const hits = AI_TELL_PHRASES.reduce((a, p) => a + countOccurrences(low, p), 0);
+  const hits = phraseMatches(text).length;
   return (hits * 1000) / wordCount;
 }
 
@@ -189,7 +207,7 @@ function paragraphsOf(text) {
 }
 
 function negationPivots(text) {
-  const low = text.toLowerCase();
+  const low = normalize(text);
   return NEGATION_PIVOT_RES.flatMap((re) => [...low.matchAll(re)].map((m) => m[0]));
 }
 
@@ -318,6 +336,21 @@ const SCRIPT_RES = [
   ["GEORGIAN", /\p{Script=Georgian}/u],
 ];
 
+function mixedHomoglyphs(text) {
+  const hits = {};
+  for (const word of text.match(UNICODE_WORD_RE) ?? []) {
+    if (!/\p{Script=Latin}/u.test(word)) continue;
+    for (const c of word) {
+      if (!HOMOGLYPHS.has(c)) continue;
+      const cp = "U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
+      const label = HOMOGLYPHS.get(c) + " (" + cp + ")";
+      hits[label] ??= { codepoint: cp, count: 0 };
+      hits[label].count++;
+    }
+  }
+  return hits;
+}
+
 export function analyzeUnicode(text) {
   const wordCount = (text.match(UNICODE_WORD_RE) ?? []).length;
   if (!text) {
@@ -327,7 +360,7 @@ export function analyzeUnicode(text) {
 
   const invisible = findIn(text, INVISIBLE);
   const spaces = findIn(text, EXOTIC_SPACES);
-  const homoglyphs = findIn(text, HOMOGLYPHS);
+  const homoglyphs = mixedHomoglyphs(text);
 
   const curly = [..."‘’“”"].reduce((a, c) => a + countOccurrences(text, c), 0);
   const straight = countOccurrences(text, "'") + countOccurrences(text, '"');
@@ -347,16 +380,11 @@ export function analyzeUnicode(text) {
   };
 
   const flags = [];
-  if (Object.keys(invisible).length) flags.push("invisible characters present - anomalous in typed text");
-  if (Object.keys(homoglyphs).length) flags.push("mixed-script homoglyphs - possible detector evasion");
+  if (Object.keys(invisible).length) flags.push("invisible formatting characters present");
+  if (Object.keys(homoglyphs).length) flags.push("mixed-script homoglyphs within words");
   if (Object.keys(spaces).length) flags.push("exotic space characters present");
-  // Python: not text.isprintable() and no \n / \t anywhere. isprintable()
-  // is False for all C* categories (incl. zero-width/format chars) and for
-  // separator characters other than the plain space.
-  const hasNonPrintable = [...text].some(
-    (c) => /[\p{C}\p{Zl}\p{Zp}]/u.test(c) || (c !== " " && /\p{Zs}/u.test(c)),
-  );
-  if (hasNonPrintable && !text.includes("\n") && !text.includes("\t")) {
+  if ([...text].some((c) => !INVISIBLE.has(c) && !EXOTIC_SPACES.has(c)
+      && !" \t\r\n".includes(c) && /[\p{C}\p{Z}]/u.test(c))) {
     flags.push("non-printable characters present");
   }
 
@@ -403,21 +431,33 @@ export function analyze(text) {
   // Discourse is weighted on par with stylometry on purpose: the surface
   // statistics stylometry measures are exactly what a humanizer pass
   // rewrites, while the rhetorical scaffold is what survives it.
-  const weights = { stylometry: 0.30, unicode: 0.10, discourse: 0.35 };
+  const weights = { stylometry: 0.30, discourse: 0.35 };
 
   const total = Object.values(weights).reduce((a, b) => a + b, 0);
   const score = Object.entries(weights).reduce((a, [k, w]) => a + signals[k].score * w, 0) / total;
 
   const wordCount = signals.stylometry.word_count;
+  let reason;
+  if (wordCount < MIN_WORDS_FOR_VERDICT) {
+    reason = `${wordCount} words is below the ${MIN_WORDS_FOR_VERDICT}-word floor.`;
+  } else {
+    const letters = text.match(/\p{L}/gu) ?? [];
+    const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+    if (!letters.length || latin < 0.8 * letters.length) {
+      reason = "Not enough Latin-script text for these English writing signals.";
+    } else if (signals.stylometry.repeated_trigram_ratio >= 0.8) {
+      reason = "Too much repeated material for a useful comparison.";
+    }
+  }
   let verdict;
-  if (wordCount < MIN_WORDS_FOR_VERDICT) verdict = "insufficient evidence";
+  if (reason) verdict = "insufficient evidence";
   else if (score < 0.30) verdict = "likely human";
   else if (score < 0.70) verdict = "uncertain";
   else verdict = "likely AI-generated";
 
-  const result = { score: round4(score), verdict, word_count: wordCount, signals };
+  const result = { score: reason ? null : round4(score), verdict, word_count: wordCount, signals };
   result.note = verdict === "insufficient evidence"
-    ? `${wordCount} words is below the ${MIN_WORDS_FOR_VERDICT}-word floor for a statistical verdict; the score is reported but not meaningful.`
+    ? reason + " No authorship score; details are descriptive only."
     : "Heuristic ensemble with unfitted weights - triage signal, not proof. Never use as sole evidence in an academic-integrity or disciplinary decision.";
   if (signals.unicode.flags.length) result.provenance_flags = signals.unicode.flags;
   return result;
@@ -449,18 +489,19 @@ function bisectLeft(arr, x) {
 
 export function analyzeSpans(text) {
   const spans = sentenceSpans(text);
-  const wordMatches = [...text.toLowerCase().matchAll(/[A-Za-z']+/gd)];
-  const wordList = wordMatches.map((m) => m[0]);
-  const wordStarts = wordMatches.map((m) => m.indices[0][0]);
+  const wordMatches = [...text.matchAll(WORD_RE)];
+  const wordList = wordMatches.map((m) => normalize(m[0]));
+  const wordStarts = wordMatches.map((m) => m.index);
   const half = CONTEXT_WORDS / 2;
 
   const sentences = spans.map(({ start, end, text: sent }, i) => {
-    const low = sent.toLowerCase();
+    const low = normalize(sent);
     const nWords = (low.match(WORD_RE) ?? []).length;
     const reasons = [];
 
-    const phraseHits = AI_TELL_PHRASES.filter((p) => low.includes(p)).sort();
-    const hits = AI_TELL_PHRASES.reduce((a, p) => a + countOccurrences(low, p), 0);
+    const matches = phraseMatches(sent);
+    const phraseHits = [...new Set(matches)].sort();
+    const hits = matches.length;
 
     const i0 = bisectLeft(wordStarts, start);
     const i1 = bisectLeft(wordStarts, end);
@@ -470,7 +511,7 @@ export function analyzeSpans(text) {
 
     const invisible = present(sent, INVISIBLE);
     const exotic = present(sent, EXOTIC_SPACES);
-    const homoglyphs = present(sent, HOMOGLYPHS);
+    const homoglyphs = Object.entries(mixedHomoglyphs(sent)).map(([k, v]) => [k, v.count]);
     const typo = [..."‘’“”"].reduce((a, c) => a + countOccurrences(sent, c), 0) + countOccurrences(sent, "—");
 
     // Sentence-visible slice of the discourse signal (adafai.discourse):
@@ -483,24 +524,18 @@ export function analyzeSpans(text) {
     const phraseTerm = Math.min(hits / 2.0, 1.0);
     const diversityTerm = Math.max(0.0, (0.75 - diversity) / 0.75);
     const repTerm = Math.min(rep / 0.15, 1.0);
-    const typoTerm = typo ? 1.0 : 0.0;
 
-    let score = 0.40 * phraseTerm + 0.20 * diversityTerm + 0.20 * repTerm + 0.10 * typoTerm
+    let score = 0.40 * phraseTerm + 0.20 * diversityTerm + 0.20 * repTerm
       + 0.10 * (pivots.length ? 1.0 : 0.0)
       + 0.10 * (tricolon ? 1.0 : 0.0)
       + 0.10 * (selfQa ? 1.0 : 0.0);
-    let artifact = false;
-    if (invisible.length) { score = Math.max(score, 0.85); artifact = true; }
-    if (homoglyphs.length) { score = Math.max(score, 0.90); artifact = true; }
-    if (exotic.length) { score = Math.min(1.0, score + 0.15); artifact = true; }
-
     if (phraseHits.length) {
       const shown = phraseHits.slice(0, 4).map((p) => `'${p}'`).join(", ");
       const more = phraseHits.length > 4 ? ` (+${phraseHits.length - 4} more)` : "";
       reasons.push(`AI-tell phrase${phraseHits.length > 1 ? "s" : ""}: ${shown}${more}`);
     }
-    for (const [name, c] of invisible) reasons.push(`invisible character ${name} x${c} - anomalous in typed text`);
-    for (const [name, c] of homoglyphs) reasons.push(`lookalike character ${name} x${c} - possible detector evasion`);
+    for (const [name, c] of invisible) reasons.push(`invisible character ${name} x${c} (formatting only)`);
+    for (const [name, c] of homoglyphs) reasons.push(`lookalike character ${name} x${c} within a mixed-script word`);
     for (const [name, c] of exotic) reasons.push(`exotic space character ${name} x${c}`);
     if (diversityTerm > 0 && ctx.length >= 30) {
       reasons.push(`low local lexical diversity (MATTR ${diversity.toFixed(2)}; human baseline ~0.75+)`);
@@ -511,14 +546,14 @@ export function analyzeSpans(text) {
       reasons.push(`negation pivot ${shown} - 'not X, but Y' rhetoric, a discourse-level AI tell`);
     }
     if (tricolon) reasons.push("rule-of-three list ('X, Y, and Z') - a discourse-level AI tell");
-    if (selfQa) reasons.push("self-answered question - fake conversational voice");
-    if (typo) reasons.push("typographic polish (em dash / curly quotes) - weak signal");
+    if (selfQa) reasons.push("self-answered question");
+    if (typo) reasons.push("typographic polish (em dash / curly quotes) (formatting only)");
     if (!reasons.length) reasons.push("no AI signals in this sentence");
 
     return {
       start, end, text: sent, word_count: nWords,
       score: round4(Math.min(Math.max(score, 0.0), 1.0)),
-      low_confidence: nWords < MIN_WORDS_LOCAL && !artifact,
+      low_confidence: nWords < MIN_WORDS_LOCAL,
       reasons,
     };
   });

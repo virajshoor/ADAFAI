@@ -1,30 +1,8 @@
-"""Character-level provenance forensics. Zero dependencies.
+"""Report text formatting and mixed-script lookalikes, not authorship.
 
-Unlike every other signal in ADAFAI, this one is not stylistic - it
-looks for artifacts of *how the text was produced and transported*.
-That makes it low-recall but high-precision: most AI text carries none
-of these marks, but human keyboards very rarely produce them either, so
-a hit is strong evidence rather than a hint.
-
-Two distinct things get reported, and they should not be conflated:
-
-  1. INVISIBLE CHARACTERS (zero-width space/joiner, BOM, narrow no-break
-     space, soft hyphen). Researchers have repeatedly observed these in
-     output from recent hosted models; providers describe them as
-     training/serving artifacts rather than deliberate marks. They are
-     also the classic way a *third party* tags text. Either way their
-     presence is anomalous and worth surfacing verbatim.
-
-  2. TYPOGRAPHIC POLISH (curly quotes, em dashes, ellipsis character).
-     Hosted assistants emit these far more consistently than people
-     typing on a keyboard, where straight quotes dominate. This is
-     suggestive, NOT probative: word processors and publishing tools
-     autocorrect straight quotes into curly ones, so edited human prose
-     trips it constantly. Weighted accordingly.
-
-Deliberately NOT a watermark detector. Real watermarks (Google SynthID,
-Anthropic's) live in token *choice*, not in stray codepoints - see
-adafai/watermark/. Anything found here is an artifact, not a decoded mark.
+Joiners can encode emoji or ordinary words. Different scripts can appear in
+one document. Only lookalikes inside a word with Latin letters are marked;
+even that is an observation, not evidence of deliberate manipulation.
 """
 import re
 import unicodedata
@@ -53,8 +31,7 @@ EXOTIC_SPACES = {
     " ": "FIGURE SPACE",
 }
 
-# Latin lookalikes from other scripts - the standard evasion trick for
-# defeating statistical detectors, so finding them suggests tampering.
+# Latin lookalikes from other scripts.
 HOMOGLYPHS = {
     "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M",
     "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T",
@@ -76,12 +53,24 @@ def _find(text: str, table: dict) -> dict:
     return hits
 
 
+def _mixed_homoglyphs(text: str) -> dict:
+    hits = {}
+    for word in _WORD_RE.findall(text):
+        if word.isascii() or not any(unicodedata.name(c, "").startswith("LATIN ") for c in word):
+            continue
+        for c in word:
+            if c in HOMOGLYPHS:
+                # Distinct Greek and Cyrillic letters can look like the same Latin letter.
+                cp = f"U+{ord(c):04X}"
+                label = f"{HOMOGLYPHS[c]} ({cp})"
+                hits.setdefault(label, {"codepoint": cp, "count": 0})["count"] += 1
+    return hits
+
+
 def analyze_unicode(text: str) -> dict:
     """Character-level provenance report.
 
-    `score` is an AI-likelihood in [0, 1] for ensemble use, but read
-    `invisible_characters` and `homoglyphs` directly - a single hit
-    there means far more than the blended number does.
+    `score` measures formatting anomalies only, not the likelihood of AI use.
     """
     words = _WORD_RE.findall(text)
     word_count = len(words)
@@ -93,7 +82,7 @@ def analyze_unicode(text: str) -> dict:
 
     invisible = _find(text, INVISIBLE)
     spaces = _find(text, EXOTIC_SPACES)
-    homoglyphs = _find(text, HOMOGLYPHS)
+    homoglyphs = _mixed_homoglyphs(text)
 
     curly = sum(text.count(c) for c in "‘’“”")
     straight = text.count("'") + text.count('"')
@@ -114,16 +103,16 @@ def analyze_unicode(text: str) -> dict:
 
     flags = []
     if invisible:
-        flags.append("invisible characters present - anomalous in typed text")
+        flags.append("invisible formatting characters present")
     if homoglyphs:
-        flags.append("mixed-script homoglyphs - possible detector evasion")
+        flags.append("mixed-script homoglyphs within words")
     if spaces:
         flags.append("exotic space characters present")
-    if not text.isprintable() and "\n" not in text and "\t" not in text:
+    if any(not c.isprintable() and c not in "\r\n\t" and c not in INVISIBLE
+           and c not in EXOTIC_SPACES for c in text):
         flags.append("non-printable characters present")
 
-    # High-precision terms dominate; typography contributes only a little
-    # because word processors autocorrect human text into the same shape.
+    # Preserve the standalone diagnostic scale for existing consumers.
     invisible_count = sum(v["count"] for v in invisible.values())
     invisible_term = min(invisible_count / 3.0, 1.0) if invisible else 0.0
     homoglyph_term = 1.0 if homoglyphs else 0.0

@@ -6,7 +6,7 @@ from adafai.detector import analyze
 
 
 def _read(args) -> str:
-    if args.text:
+    if args.text is not None:
         return args.text
     if args.file == "-":
         return sys.stdin.read()
@@ -25,16 +25,18 @@ def _cmd_detect(args) -> None:
         return
 
     print(f"verdict : {result['verdict']}")
-    print(f"score   : {result['score']}  (0 = human, 1 = AI)")
+    if result["score"] is not None:
+        print(f"score   : {result['score']}  (heuristic index, not a probability)")
     print(f"words   : {result['word_count']}")
     for flag in result.get("provenance_flags", []):
         print(f"  ! {flag}")
     print("\nsignals:")
     for name, sig in result["signals"].items():
-        print(f"  {name:12} {sig['score']}")
+        suffix = "  (formatting only)" if name == "unicode" else ""
+        print(f"  {name:12} {sig['score']}{suffix}")
     print(f"\n{result['note']}")
 
-    if args.spans:
+    if args.spans and result["score"] is not None:
         from adafai.spans import analyze_spans
 
         spans = analyze_spans(text)

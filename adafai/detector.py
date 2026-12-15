@@ -10,10 +10,11 @@ evaluation harness needed to replace these with fitted weights is the
 next milestone on the roadmap.
 
 Watermark checks live in adafai.watermark and are deliberately separate:
-a green-list z-test is a cryptographic result, not a statistical hint,
-so blending it into an average would destroy the thing that makes it
-valuable.
+a keyed watermark test has a different null hypothesis from style
+classification. Unicode formatting is a diagnostic, not proof of origin.
 """
+import unicodedata
+
 from adafai.discourse import analyze_discourse
 from adafai.stylometry import analyze_stylometry
 from adafai.unicode_forensics import analyze_unicode
@@ -21,6 +22,21 @@ from adafai.unicode_forensics import analyze_unicode
 # Below this, statistical signals are noise. The literature is
 # consistent that short texts are not reliably classifiable.
 MIN_WORDS_FOR_VERDICT = 150
+
+
+def _abstain_reason(text: str, style: dict) -> str | None:
+    n = style["word_count"]
+    if n < MIN_WORDS_FOR_VERDICT:
+        return f"{n} words is below the {MIN_WORDS_FOR_VERDICT}-word floor."
+    # These are English heuristics. This coarse script check is not a
+    # language classifier: plenty of non-English prose uses Latin script.
+    letters = [c for c in text if c.isalpha()]
+    latin = sum(unicodedata.name(c, "").startswith("LATIN ") for c in letters)
+    if not letters or latin < 0.8 * len(letters):
+        return "Not enough Latin-script text for these English writing signals."
+    if style["repeated_trigram_ratio"] >= 0.8:
+        return "Too much repeated material for a useful comparison."
+    return None
 
 
 def analyze(
@@ -38,9 +54,10 @@ def analyze(
     # Discourse is weighted on par with stylometry on purpose: the surface
     # statistics stylometry measures are exactly what a humanizer pass
     # rewrites, while the rhetorical scaffold is what survives it.
-    weights = {"stylometry": 0.30, "unicode": 0.10, "discourse": 0.35}
+    weights = {"stylometry": 0.30, "discourse": 0.35}
+    reason = _abstain_reason(text, signals["stylometry"])
 
-    if use_models:
+    if use_models and reason is None:
         from adafai.binoculars import analyze_binoculars
         from adafai.perplexity import analyze_perplexity
 
@@ -56,7 +73,7 @@ def analyze(
     score = sum(signals[k]["score"] * w for k, w in weights.items()) / total
 
     word_count = signals["stylometry"]["word_count"]
-    if word_count < MIN_WORDS_FOR_VERDICT:
+    if reason is not None:
         verdict = "insufficient evidence"
     elif score < 0.30:
         verdict = "likely human"
@@ -66,24 +83,21 @@ def analyze(
         verdict = "likely AI-generated"
 
     result = {
-        "score": round(score, 4),
+        "score": None if reason else round(score, 4),
         "verdict": verdict,
         "word_count": word_count,
         "signals": signals,
     }
 
-    if verdict == "insufficient evidence":
-        result["note"] = (
-            f"{word_count} words is below the {MIN_WORDS_FOR_VERDICT}-word floor "
-            "for a statistical verdict; the score is reported but not meaningful."
-        )
+    if reason:
+        result["note"] = reason + " No authorship score; details are descriptive only."
     else:
         result["note"] = (
             "Heuristic ensemble with unfitted weights - triage signal, not proof. "
             "Never use as sole evidence in an academic-integrity or disciplinary decision."
         )
 
-    # Provenance findings are qualitatively stronger than the blended score.
+    # Preserve the original field name for API clients.
     if signals["unicode"]["flags"]:
         result["provenance_flags"] = signals["unicode"]["flags"]
 
