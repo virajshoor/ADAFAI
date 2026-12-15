@@ -18,7 +18,10 @@ def _cmd_detect(args) -> None:
     text = _read(args)
     if not text.strip():
         sys.exit("no text to analyze")
-    result = analyze(text, use_models=args.models, profile=args.profile)
+    try:
+        result = analyze(text, use_models=args.models, profile=args.profile, peer_dir=args.peer_dir)
+    except (ValueError, ImportError) as exc:
+        sys.exit(str(exc))
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -33,6 +36,8 @@ def _cmd_detect(args) -> None:
         print(f"  ! {flag}")
     details = result.get("profile_details")
     if details:
+        if "peer_index" in details:
+            print(f"HC3     : {details['hc3_index']}  peer: {details['peer_index']:.4f}")
         print(f"\nHC3 contributions (logit units; intercept {details['intercept']:+.4f}):")
         for name, value in details["logit_contributions"].items():
             print(f"  {name}: {value:+.4f}")
@@ -101,6 +106,7 @@ def main() -> None:
     src.add_argument("--text", help="text to analyze")
     d.add_argument("--profile", choices=("general", "hc3"), default="general",
                    help="general heuristics (default) or fitted HC3 English Q&A")
+    d.add_argument("--peer-dir", help="verified local RoBERTa files for --profile hc3 only")
     d.add_argument("--models", action="store_true",
                    help="report perplexity + Binoculars diagnostics, without changing the verdict")
     d.add_argument("--spans", action="store_true",
