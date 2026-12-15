@@ -4,7 +4,7 @@
 
 ### Automated Detection Algorithm For Artificial Intelligence
 
-**An open-source, multi-signal toolkit for detecting AI-generated text — and for reading the watermarks model providers have started shipping.**
+**An open-source, multi-signal toolkit for detecting AI-generated text — and for checking compatible watermarks when you know the generation settings.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -23,7 +23,7 @@ explain where it came from.
 ADAFAI takes the opposite stance:
 
 - **Every signal is separable and inspectable.** You get each component score, not just a verdict.
-- **Watermark detection is kept separate from statistical guessing.** A green-list z-test is a cryptographic result with a real p-value. Blending it into a vibes-based average would throw away the only part that can actually be *proven*.
+- **Watermark checks stay separate.** A keyed green-list test measures statistical evidence under specific assumptions. It is not cryptographic proof or a provider identifier.
 - **It can abstain.** Under 150 words, with mostly repetitive text, or with too little Latin script, the verdict is `insufficient evidence` and the document score is `null`.
 - **The limitations are in the README, not buried.** [Read them](#honest-limitations) before you use this on a real person.
 
@@ -115,26 +115,17 @@ touches `docs/`. One-time setup: **Settings → Pages → Source → GitHub Acti
 | **Discourse structure** | Patterns that may or may not survive a rewrite: negation pivots (*not merely X… but rather Y*), rule-of-three lists, self-answered questions (*Slightly creepy? Sure.*), per-paragraph punch-line cadence, paragraph-length uniformity | none | ✅ |
 | **Perplexity + burstiness** | How predictable the text is under the chosen model, and how that varies between sentences | torch | ✅ |
 | **Binoculars** | Performer next-token loss divided by observer-to-performer cross-entropy ([Hans et al., ICML 2024](https://arxiv.org/abs/2401.12070)) | torch | ✅ |
-| **Green-list watermark** | Kirchenbauer et al. z-test — **verified interoperable** with the reference implementation | torch | ✅ |
+| **Green-list watermark** | Kirchenbauer et al. approximate z-test for compatible green lists; tested on CPU with Transformers | torch | ✅ |
 | **Fast-DetectGPT** | Conditional probability curvature ([Bao et al.](https://arxiv.org/abs/2310.05130)) | torch | 🚧 |
 | **GLTR rank buckets** | Token-rank histogram ([Gehrmann et al.](https://arxiv.org/abs/1906.04043)) | torch | 🚧 |
 
 ---
 
-## Watermarking: what each provider actually does
+## Watermarking: supported checks
 
-This is the part of the landscape that changed fastest, and it's where detection
-can be *certain* rather than statistical — but only if you hold the key.
+ADAFAI does not provide a production watermark detector for ChatGPT, Claude or Gemini. It does not infer deployment status from text. The legacy `check_claude(..., api_endpoint=...)` helper sends text to the URL you provide, not a built-in provider service. Only supply a trusted endpoint and authorized text.
 
-| Provider | Status | Can outsiders detect it? |
-|---|---|---|
-| **Google** (Gemini) | [SynthID-Text](https://www.nature.com/articles/s41586-024-08025-4) has run in production since 2024 — the first LLM watermark deployed at scale. Biases sampling via *Tournament Sampling*: pseudorandom scoring functions seeded by a secret key and the preceding n-gram decide which token wins each position. | ❌ Only via Google's gated SynthID Detector. Production keys are not published. |
-| **Anthropic** (Claude) | Began embedding an invisible text watermark on **2 August 2026**, biasing the randomness behind word choice. Driven by EU AI Act Article 50; no opt-out. A detection API has been announced but not yet shipped publicly. | ⏳ Not yet — no public endpoint. Won't catch heavily rewritten, mixed, or very short text even once it lands. |
-| **OpenAI** (ChatGPT) | Built a working cryptographic watermarking prototype years ago and **deliberately never shipped it**, citing robustness, false positives, and user backlash. | ➖ Nothing to detect. Reported honestly rather than faked. |
-
-### What ADAFAI can genuinely do today
-
-Watermarks you generate yourself, where you hold the key:
+For a generation pipeline you control, the tokenizer and token stream, full model output vocabulary size, key, scheme, context width, green ratio and random-number implementation must match. Omit any prompt or special tokens that were not present in the generation context. The example assumes a matching GPT-2 setup. A publicly known default key cannot establish attribution.
 
 ```python
 from adafai.watermark import detect_green_red
@@ -144,18 +135,17 @@ tok = AutoTokenizer.from_pretrained("gpt2")
 ids = tok(suspect_text, return_tensors="pt")["input_ids"][0]
 
 print(detect_green_red(ids, hash_key=15485863, vocab_size=len(tok)))
-# {'z_score': 11.4, 'p_value': 2.3e-30, 'is_watermarked': True, ...}
 ```
 
 ```bash
 adafai watermark --file output.txt --tokenizer gpt2 --key 15485863
 ```
 
-This detector reproduces the reference PRNG exactly — `torch.randperm` seeded
-`hash_key * prev_token`, both `lefthash` and `selfhash` schemes. The test suite
-asserts green-list equality against `transformers`' own
-`WatermarkLogitsProcessor` rather than against itself, so interoperability is
-proven, not assumed.
+The Python green-list check requires `vocab_size` for nonempty input. The CLI uses the tokenizer size unless you give `--vocab-size`. Never infer the full vocabulary from the largest observed token. The test uses the integer green-list fraction (`effective_gamma`). If fewer than five green or red outcomes are expected, the z-score and p-value are null: `is_watermarked: false` is **not** evidence of absence. The one-sided normal approximation assumes chance green hits; correlations can invalidate it.
+
+Tests compare full-sequence counts at multiple widths to [Transformers' reference implementation](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/generation/watermarking.py) on CPU. Selfhash includes the current candidate in the seed window; lefthash uses the preceding token. This does not imply compatibility with arbitrary hardware or providers.
+
+For SynthID, `adafai.watermark.synthid.detect_synthid` requires the matching keys, n-gram length, tokenizer with EOS, and a compatible trained Bayesian detector. It uses Transformers' default processor settings for other options. Tests compare the wrapper to a locally initialized reference detector, not a deployed provider or a validated detection rate.
 
 ---
 
@@ -182,7 +172,6 @@ proven, not assumed.
 - [ ] **Calibrated thresholds** — publish validated cutoffs for specific model pairs and domains. Until then, report raw ratios only
 - [ ] Fast-DetectGPT and GLTR over a shared forward pass
 - [x] Per-sentence scoring for mixed human/AI documents (`adafai.spans`, powers the web UI heatmap)
-- [ ] Anthropic watermark API once the endpoint ships
 
 ---
 
@@ -201,7 +190,7 @@ adafai/
 └── watermark/
     ├── kirchenbauer.py    # green/red-list z-test (reference-interoperable)
     ├── synthid.py         # SynthID-Text detector wrapper
-    └── providers.py       # per-provider watermark status
+    └── providers.py       # available provider integrations
 docs/                      # web UI (zero-dependency JS port of the core signals)
 tests/                     # assert-based, no framework required
 tests/fixtures/            # real false-negative report texts, shared by the Python and JS checks
@@ -214,6 +203,7 @@ python tests/test_stylometry.py && python tests/test_unicode_forensics.py && pyt
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
 python tests/test_evaluation.py && python tests/test_hc3.py && python tests/test_peer.py
 python tests/test_abstracts.py
+python tests/test_watermark_checks.py  # requires torch + Transformers
 python tests/test_model_signals.py  # optional dependencies enable tensor tests
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```
