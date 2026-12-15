@@ -150,7 +150,7 @@ proven, not assumed.
 > **Never use ADAFAI as sole evidence in an academic-integrity or disciplinary decision.**
 > No detector on the market — this one included — is accurate enough to justify that.
 
-- **No benchmark numbers yet.** The ensemble weights are a documented heuristic, not fitted on labeled data. Building the evaluation harness is the [next milestone](#roadmap). Until then, treat the score as triage. Anyone publishing accuracy claims without measurement is guessing, and we'd rather say so than invent a number.
+- **Narrow benchmark, not a guarantee.** The [reproducible English HC3 check](benchmarks/README.md) covers 1,116 held-out question pairs. The heuristic ranked scored examples above chance but made no positive AI calls. Do not treat a low score as proof of human writing.
 - **Paraphrasing degrades it.** Running AI text through a rewrite (or a "humanizer") defeats the *surface* signals — stylometry drops to zero when sentence lengths, vocabulary, and tell-phrases are all reworked. The discourse signal exists because the rhetorical scaffold (negation pivots, rule-of-three lists, per-paragraph punch lines, even paragraph lengths) usually survives a rewrite that only touches the surface. It moves such text from a false "likely human" to "uncertain" — not to a conviction. Determined rewriting still wins, and watermarks degrade with the text. This is a documented property of the whole field, not a bug specific to ADAFAI.
 - **Scope matters.** The rules target English prose, not code, poetry or other languages. As conservative guardrails, the tool abstains below 150 words, below 80% Latin letters or at 80% repeated trigrams. This is not language identification. Abstentions have no document score and skip model downloads. Metrics remain available for inspection.
 - **Non-native English writers get false positives.** Stylometric and perplexity signals systematically misfire on ESL writing across every tool in this space. If you deploy this in an educational setting without accounting for that, you will disproportionately harm the students least able to contest it.
@@ -161,7 +161,8 @@ proven, not assumed.
 
 ## Roadmap
 
-- [ ] **Evaluation harness** — AUROC and TPR@1%/0.01% FPR against [RAID](https://arxiv.org/abs/2405.07940), HC3, and M4
+- [x] [Paired HC3 evaluation](benchmarks/README.md) with AUROC, coverage and per-source verdict counts
+- [ ] Evaluate on [RAID](https://arxiv.org/abs/2405.07940) and M4, with enough human examples for low-FPR estimates
 - [ ] **Fitted ensemble** — replace hand-picked weights with logistic regression on labeled data
 - [ ] **Calibrated thresholds** — per-model-pair Binoculars thresholds instead of the paper's Falcon-specific constant
 - [ ] Fast-DetectGPT and GLTR over a shared forward pass
@@ -196,6 +197,7 @@ Run the checks:
 ```bash
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
+python tests/test_evaluation.py
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```
 
