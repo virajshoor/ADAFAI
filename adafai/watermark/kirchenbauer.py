@@ -65,6 +65,13 @@ class GreenList:
         if seeding_scheme not in ("lefthash", "selfhash"):
             raise ValueError(f"seeding_scheme must be lefthash or selfhash, got {seeding_scheme}")
 
+        if not isinstance(vocab_size, int) or vocab_size < 2:
+            raise ValueError("vocab_size must be the generator vocabulary size (at least 2)")
+        if not isinstance(context_width, int) or context_width < 1:
+            raise ValueError("context_width must be a positive integer")
+        if not 0 < gamma < 1 or int(vocab_size * gamma) == 0:
+            raise ValueError("gamma must produce a nonempty proper green list")
+
         self.torch = torch
         self.vocab_size = vocab_size
         self.gamma = gamma
@@ -76,7 +83,8 @@ class GreenList:
 
         self.rng = torch.Generator(device=device)
         self.rng.manual_seed(hash_key)
-        self.fixed_table = torch.randperm(_TABLE_SIZE, generator=self.rng, device=device)
+        if seeding_scheme == "selfhash":
+            self.fixed_table = torch.randperm(_TABLE_SIZE, generator=self.rng, device=device)
 
     def _set_seed(self, context) -> None:
         context = context[-self.context_width:]
@@ -89,7 +97,7 @@ class GreenList:
         self.rng.manual_seed(seed % (2**64 - 1))
 
     def ids(self, context):
-        """Green-list token ids for the position following `context`."""
+        """Green IDs for a seed window (includes the candidate for selfhash)."""
         self._set_seed(context)
         perm = self.torch.randperm(self.vocab_size, generator=self.rng, device=self.device)
         return perm[: self.greenlist_size]
@@ -113,62 +121,64 @@ def detect_green_red(
     token_ids: text tokenized with the SAME tokenizer used at generation.
     hash_key / gamma / seeding_scheme / context_width: must match generation.
 
-    Under the null (no watermark) each token is green with probability
-    gamma, so z = (green - gamma*T) / sqrt(T*gamma*(1-gamma)). The paper
-    uses z > 4 (p < 3.2e-5).
-
-    ignore_repeated_ngrams de-duplicates repeated context->token pairs,
-    which otherwise inflate z on repetitive text (the reference detector
-    offers the same option).
+    The one-sided normal approximation uses the actual integer green-list
+    fraction. It is a statistical diagnostic, not cryptographic proof.
+    De-duplicate repeated seed/token pairs by default.
     """
     import torch
 
+    if not math.isfinite(z_threshold) or z_threshold <= 0:
+        raise ValueError("z_threshold must be positive and finite")
     if not isinstance(token_ids, torch.Tensor):
-        token_ids = torch.tensor(list(token_ids), dtype=torch.long)
+        token_ids = torch.as_tensor(list(token_ids))
+    if token_ids.ndim != 1:
+        raise ValueError("Expected one sequence of token IDs")
+    if token_ids.numel() == 0:
+        return {"z_score": None, "p_value": None, "is_watermarked": False,
+                "num_tokens_scored": 0, "green_hits": 0, "gamma": gamma,
+                "reason": "no tokens to score"}
+    if token_ids.dtype == torch.bool or token_ids.is_floating_point() or token_ids.is_complex():
+        raise ValueError("Token IDs must be integers")
     if vocab_size is None:
-        vocab_size = int(token_ids.max().item()) + 1
-
-    if token_ids.numel() <= context_width:
-        return {
-            "z_score": None, "p_value": None, "is_watermarked": False,
-            "num_tokens_scored": 0, "green_hits": 0, "gamma": gamma,
-            "reason": "text too short to score",
-        }
-
+        raise ValueError("Supply the full generation vocab_size, not the observed maximum ID")
     green = GreenList(vocab_size, gamma, hash_key, seeding_scheme, context_width)
+    token_ids = token_ids.to(device="cpu", dtype=torch.long)
+    if token_ids.min().item() < 0 or token_ids.max().item() >= vocab_size:
+        raise ValueError("Token ID is outside the generation vocabulary")
 
-    seen: set[tuple] = set()
-    green_hits = 0
-    scored = 0
-    for i in range(context_width, token_ids.numel()):
-        context = token_ids[i - context_width: i]
-        token = int(token_ids[i].item())
+    # The reference selfhash seeds with a window ending at the candidate,
+    # whereas lefthash uses the preceding context and ultimately its last ID.
+    include_candidate = int(seeding_scheme == "selfhash")
+    seen = set()
+    green_hits = scored = 0
+    for i in range(context_width - include_candidate, len(token_ids)):
+        end = i + include_candidate
+        context = token_ids[end - context_width:end]
+        token = token_ids[i].item()
         if ignore_repeated_ngrams:
-            key = (tuple(context.tolist()), token)
+            key = tuple(context.tolist()) if include_candidate else (context[-1].item(), token)
             if key in seen:
                 continue
             seen.add(key)
-        if green.contains(context, token):
-            green_hits += 1
+        green_hits += int(green.contains(context, token))
         scored += 1
 
-    if scored == 0:
-        return {
-            "z_score": None, "p_value": None, "is_watermarked": False,
-            "num_tokens_scored": 0, "green_hits": 0, "gamma": gamma,
-            "reason": "no scoreable positions",
-        }
-
-    denom = math.sqrt(scored * gamma * (1 - gamma))
-    z = (green_hits - gamma * scored) / denom if denom > 0 else 0.0
-
-    return {
+    rate = green.greenlist_size / vocab_size
+    result = {
         "green_hits": green_hits,
         "num_tokens_scored": scored,
-        "green_fraction": round(green_hits / scored, 4),
+        "green_fraction": round(green_hits / scored, 4) if scored else None,
         "gamma": gamma,
+        "effective_gamma": rate,
         "seeding_scheme": seeding_scheme,
-        "z_score": round(z, 4),
-        "p_value": _normal_sf(z),
-        "is_watermarked": z > z_threshold,
+        "z_score": None,
+        "p_value": None,
+        "is_watermarked": False,
     }
+    if min(scored * rate, scored * (1 - rate)) < 5:
+        result["reason"] = "too few expected green or red tokens for a normal approximation"
+        return result
+
+    z = (green_hits - rate * scored) / math.sqrt(scored * rate * (1 - rate))
+    result.update(z_score=round(z, 4), p_value=_normal_sf(z), is_watermarked=z > z_threshold)
+    return result

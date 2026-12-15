@@ -85,7 +85,7 @@ def _cmd_watermark(args) -> None:
     result = detect_green_red(
         ids,
         hash_key=args.key,
-        vocab_size=len(tok),
+        vocab_size=len(tok) if args.vocab_size is None else args.vocab_size,
         gamma=args.gamma,
         seeding_scheme=args.scheme,
         context_width=args.context_width,
@@ -119,6 +119,7 @@ def main() -> None:
     wsrc.add_argument("--file", help="path to a text file, or - for stdin")
     wsrc.add_argument("--text", help="text to analyze")
     w.add_argument("--tokenizer", default="gpt2", help="tokenizer used at generation")
+    w.add_argument("--vocab-size", type=int, help="generation logits vocabulary size (default: tokenizer size)")
     w.add_argument("--key", type=int, default=15485863, help="generation-time hash key")
     w.add_argument("--gamma", type=float, default=0.25, help="green-list fraction")
     w.add_argument("--scheme", default="lefthash", choices=["lefthash", "selfhash"])

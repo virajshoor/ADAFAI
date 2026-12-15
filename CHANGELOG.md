@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Keyed watermark checks
+
+* Match full selfhash candidate windows, account for the integer green-list size and avoid significance claims on samples too small for the normal approximation. **API change:** pass the real `vocab_size` for nonempty inputs. CLI users can override the tokenizer size with `--vocab-size`.
+* Wire the configured SynthID processor into the Bayesian detector, check key depth and return no probability on text shorter than an n-gram.
+* Document actual integration support and statistical limitations instead of claiming proof or speculating about deployments.
+
 ### Research abstracts and rewrites
 
 * Add an opt-in, locally scored research-abstract profile to Python, CLI and browser. Train on paired originals and paraphrases of both human and machine sources, with an explicit uncertainty band.
