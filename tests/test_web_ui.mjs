@@ -180,4 +180,16 @@ const HUMAN_MULTI =
   assert.throws(() => analyze(doc, "not a profile"));
 }
 
+// Runtime parity only: these are out-of-domain fixtures, not an accuracy test.
+{
+  for (const [name, index, wordTerm] of [
+    ["original", 0.9417, 7.1756], ["humanized", 0.3225, 3.4301],
+  ]) {
+    const r = analyze(fixture(`ai_essay_${name}.txt`), "abstracts");
+    assert.equal(r.score, index);
+    assert.equal(r.profile_details.logit_contributions.word_patterns, wordTerm);
+  }
+  assert.equal(analyze("short", "abstracts").score, null);
+}
+
 console.log("ok");

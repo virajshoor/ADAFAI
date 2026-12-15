@@ -41,6 +41,7 @@
         <select class="btn" id="profile">
           <option value="general">General prose (heuristic)</option>
           <option value="hc3">English Q&amp;A only (fitted on HC3)</option>
+          <option value="abstracts">Research abstracts only (RAID)</option>
         </select>
       </div>
       <div class="button-row">
@@ -140,6 +141,8 @@
     </section>
 
     <footer class="site-footer">
+      <p>The optional research profile uses coefficients fitted on
+        <a href="https://huggingface.co/datasets/liamdugan/raid">RAID by Dugan et al.</a></p>
       <p>The optional Q&amp;A profile uses coefficients fitted from
         <a href="https://huggingface.co/datasets/Hello-SimpleAI/HC3">HC3 by Guo et al.</a>
         under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>

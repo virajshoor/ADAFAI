@@ -29,7 +29,7 @@ def _cmd_detect(args) -> None:
 
     print(f"verdict : {result['verdict']}")
     if result["score"] is not None:
-        kind = "HC3 Q&A" if args.profile == "hc3" else "heuristic"
+        kind = {"general": "heuristic", "hc3": "HC3 Q&A", "abstracts": "RAID abstracts"}[args.profile]
         print(f"score   : {result['score']}  ({kind} index, not a probability)")
     print(f"words   : {result['word_count']}")
     for flag in result.get("provenance_flags", []):
@@ -38,7 +38,7 @@ def _cmd_detect(args) -> None:
     if details:
         if "peer_index" in details:
             print(f"HC3     : {details['hc3_index']}  peer: {details['peer_index']:.4f}")
-        print(f"\nHC3 contributions (logit units; intercept {details['intercept']:+.4f}):")
+        print(f"\n{kind} contributions (logit units; intercept {details['intercept']:+.4f}):")
         for name, value in details["logit_contributions"].items():
             print(f"  {name}: {value:+.4f}")
         print("\ndescriptive signals (component scores are not used as weights):")
@@ -104,8 +104,8 @@ def main() -> None:
     src = d.add_mutually_exclusive_group(required=True)
     src.add_argument("--file", help="path to a text file, or - for stdin")
     src.add_argument("--text", help="text to analyze")
-    d.add_argument("--profile", choices=("general", "hc3"), default="general",
-                   help="general heuristics (default) or fitted HC3 English Q&A")
+    d.add_argument("--profile", choices=("general", "hc3", "abstracts"), default="general",
+                   help="general heuristics (default) or fitted English Q&A or research abstracts")
     d.add_argument("--peer-dir", help="verified local RoBERTa files for --profile hc3 only")
     d.add_argument("--models", action="store_true",
                    help="report perplexity + Binoculars diagnostics, without changing the verdict")
@@ -126,8 +126,8 @@ def main() -> None:
     w.set_defaults(func=_cmd_watermark)
 
     args = parser.parse_args()
-    if args.command == "detect" and args.profile == "hc3" and (args.models or args.spans):
-        d.error("--profile hc3 is a document model; omit --models and --spans")
+    if args.command == "detect" and args.profile != "general" and (args.models or args.spans):
+        d.error(f"--profile {args.profile} is a document model; omit --models and --spans")
     args.func(args)
 
 

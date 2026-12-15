@@ -66,6 +66,8 @@ It explains each feature contribution. Its conservative uncertainty band is fitt
 
 For a second opinion on similar Q&A, Python users can supply a [verified local RoBERTa detector](benchmarks/README.md#optional-external-detector-comparison) via `--profile hc3 --peer-dir /path/to/files` or `analyze(text, profile="hc3", peer_dir="/path/to/files")`. It never uploads text. If the two indices disagree about direction, ADAFAI returns uncertain. On a 128-pair subset the combination beat HC3 alone at ranking but not standalone RoBERTa. This option requires the separately downloaded file set and `.[models]`.
 
+For **English research abstracts**, select `Research abstracts only (RAID)` in the browser, `--profile abstracts` on the CLI or `analyze(text, profile="abstracts")` in Python. This profile was fitted on original and paraphrased abstracts. On 357 held-out source groups, including rewrites in training increased rewritten machine-source flags from 104 to 139 and human-source flags from 4 to 5; it also missed more original machine answers. [Read the full benchmark and tradeoffs](benchmarks/README.md#research-abstracts-robustness-to-paraphrasing). Neither fitted profile is intended for general essays.
+
 Add optional language-model diagnostics to the general profile. They download model weights on first use. Neither diagnostic changes the document verdict: the shipped model pair has no validated cutoff for your text.
 
 ```bash
@@ -110,7 +112,7 @@ touches `docs/`. One-time setup: **Settings → Pages → Source → GitHub Acti
 |---|---|:--:|:--:|
 | **Stylometry** | Lexical diversity (MATTR), sentence-length variance, punctuation entropy, self-repetition, and density of overused AI-tell phrases (*delve, underscore, tapestry, pivotal…*) | none | ✅ |
 | **Unicode forensics** | Formatting diagnostics only. Mixed-script lookalikes are reported within words, not for standalone Greek or Cyrillic text. Formatting is not a vote on authorship. | none | ✅ |
-| **Discourse structure** | The rhetorical scaffold a humanizer pass leaves behind: negation pivots (*not merely X… but rather Y*), rule-of-three lists, self-answered questions (*Slightly creepy? Sure.*), per-paragraph punch-line cadence, paragraph-length uniformity | none | ✅ |
+| **Discourse structure** | Patterns that may or may not survive a rewrite: negation pivots (*not merely X… but rather Y*), rule-of-three lists, self-answered questions (*Slightly creepy? Sure.*), per-paragraph punch-line cadence, paragraph-length uniformity | none | ✅ |
 | **Perplexity + burstiness** | How predictable the text is under the chosen model, and how that varies between sentences | torch | ✅ |
 | **Binoculars** | Performer next-token loss divided by observer-to-performer cross-entropy ([Hans et al., ICML 2024](https://arxiv.org/abs/2401.12070)) | torch | ✅ |
 | **Green-list watermark** | Kirchenbauer et al. z-test — **verified interoperable** with the reference implementation | torch | ✅ |
@@ -163,7 +165,7 @@ proven, not assumed.
 > No detector on the market — this one included — is accurate enough to justify that.
 
 - **Narrow benchmark, not a guarantee.** The [reproducible English HC3 check](benchmarks/README.md) covers 1,116 held-out question pairs. On the 2,133 scored answers the fitted profile raised AUROC from 0.801 to 0.963. It flagged 456 of 1,116 machine answers and 4 of 1,116 human answers, with 1,186 uncertain results and 99 abstentions. This is not 96% accuracy. Do not treat a low score as proof of human writing.
-- **Paraphrasing degrades it.** Running AI text through a rewrite (or a "humanizer") defeats the *surface* signals — stylometry drops to zero when sentence lengths, vocabulary, and tell-phrases are all reworked. The discourse signal exists because the rhetorical scaffold (negation pivots, rule-of-three lists, per-paragraph punch lines, even paragraph lengths) usually survives a rewrite that only touches the surface. It moves such text from a false "likely human" to "uncertain" — not to a conviction. Determined rewriting still wins, and watermarks degrade with the text. This is a documented property of the whole field, not a bug specific to ADAFAI.
+- **Rewriting changes scores.** A paraphrase can change style and structure. The research-abstract profile includes paraphrased machine and human controls, but it cannot identify a particular rewriting service or recover original authorship. Do not use it to judge an individual.
 - **Scope matters.** The rules target English prose, not code, poetry or other languages. As conservative guardrails, the tool abstains below 150 words, below 80% Latin letters or at 80% repeated trigrams. This is not language identification. Abstentions have no document score and skip model downloads. Metrics remain available for inspection.
 - **Non-native English writers get false positives.** Stylometric and perplexity signals systematically misfire on ESL writing across every tool in this space. If you deploy this in an educational setting without accounting for that, you will disproportionately harm the students least able to contest it.
 - **Formatting cannot identify an author.** The Unicode diagnostic and legacy `provenance_flags` field describe characters, including ordinary emoji joiners and smart quotes. They do not directly raise a document or sentence score. Phrases count once per nonoverlapping match, preferring the longest complete phrase. Apostrophes inside contractions do not split words.
@@ -174,7 +176,8 @@ proven, not assumed.
 ## Roadmap
 
 - [x] [Paired HC3 evaluation](benchmarks/README.md) with AUROC, coverage and per-source verdict counts
-- [ ] Evaluate on [RAID](https://arxiv.org/abs/2405.07940) and M4, with enough human examples for low-FPR estimates
+- [x] Evaluate on [paired RAID abstracts](benchmarks/README.md#research-abstracts-robustness-to-paraphrasing) and their published paraphrases
+- [ ] Expand to more domains and M4, with enough human examples for low false-positive-rate estimates
 - [x] **Fitted Q&A profile** with development cutoffs and inspectable contributions
 - [ ] **Calibrated thresholds** — publish validated cutoffs for specific model pairs and domains. Until then, report raw ratios only
 - [ ] Fast-DetectGPT and GLTR over a shared forward pass
@@ -210,6 +213,7 @@ Run the checks:
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
 python tests/test_evaluation.py && python tests/test_hc3.py && python tests/test_peer.py
+python tests/test_abstracts.py
 python tests/test_model_signals.py  # optional dependencies enable tensor tests
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```

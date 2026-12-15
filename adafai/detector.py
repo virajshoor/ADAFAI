@@ -49,12 +49,12 @@ def analyze(
     profile: str = "general",
     peer_dir: str | None = None,
 ) -> dict:
-    if profile not in ("general", "hc3"):
-        raise ValueError("profile must be 'general' or 'hc3'")
+    if profile not in ("general", "hc3", "abstracts"):
+        raise ValueError("profile must be 'general', 'hc3' or 'abstracts'")
     if peer_dir is not None and profile != "hc3":
         raise ValueError("peer_dir requires the HC3 profile")
-    if profile == "hc3" and use_models:
-        raise ValueError("The HC3 profile cannot be combined with use_models")
+    if profile != "general" and use_models:
+        raise ValueError("Fitted profiles cannot be combined with use_models")
     signals = {
         "stylometry": analyze_stylometry(text),
         "unicode": analyze_unicode(text),
@@ -99,6 +99,10 @@ def analyze(
 
     if reason:
         result["note"] = reason + " No authorship score; details are descriptive only."
+    elif profile == "abstracts":
+        from adafai.abstracts import classify
+
+        result.update(classify(text, signals))
     elif profile == "hc3":
         from adafai.hc3 import classify
 
