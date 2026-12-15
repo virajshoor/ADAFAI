@@ -1,8 +1,8 @@
-"""Ensemble: combines every available signal into one verdict.
+"""Document scoring profiles with optional language-model diagnostics.
 
 Always-on signals (stylometry, unicode forensics, discourse structure) are
 pure standard library. Perplexity and Binoculars need torch+transformers
-and run only with use_models=True.
+and run only with use_models=True. Neither changes the document verdict.
 
 The default profile uses heuristic weights. The optional HC3 Q&A profile
 uses coefficients fitted on labeled data and a development uncertainty band.
@@ -68,12 +68,10 @@ def analyze(
         from adafai.perplexity import analyze_perplexity
 
         signals["perplexity"] = analyze_perplexity(text, model_name=perplexity_model)
-        weights["perplexity"] = 0.15
 
         signals["binoculars"] = analyze_binoculars(
             text, observer_name=binoculars_observer, performer_name=binoculars_performer
         )
-        weights["binoculars"] = 0.45
 
     total = sum(weights.values())
     score = sum(signals[k]["score"] * w for k, w in weights.items()) / total

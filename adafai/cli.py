@@ -40,6 +40,14 @@ def _cmd_detect(args) -> None:
     else:
         print("\nsignals:")
     for name, sig in result["signals"].items():
+        if name == "binoculars":
+            raw = sig["raw_score"]
+            shown = "unavailable" if raw is None else f"{raw:.6f}"
+            print(f"  {name:12} {shown}  (raw ratio, no calibrated cutoff)")
+            continue
+        if name == "perplexity":
+            print(f"  {name:12} {sig['perplexity']}  (burstiness: {sig['burstiness']}, diagnostic only)")
+            continue
         suffix = "  (formatting only)" if name == "unicode" else ""
         print(f"  {name:12} {sig['score']}{suffix}")
     print(f"\n{result['note']}")
@@ -94,7 +102,7 @@ def main() -> None:
     d.add_argument("--profile", choices=("general", "hc3"), default="general",
                    help="general heuristics (default) or fitted HC3 English Q&A")
     d.add_argument("--models", action="store_true",
-                   help="also run perplexity + Binoculars (needs torch, transformers)")
+                   help="report perplexity + Binoculars diagnostics, without changing the verdict")
     d.add_argument("--spans", action="store_true",
                    help="also list the most AI-like sentences and why")
     d.add_argument("--json", action="store_true", help="emit raw JSON")

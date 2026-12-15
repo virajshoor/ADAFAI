@@ -64,12 +64,14 @@ adafai detect --profile hc3 --file answer.txt
 
 It explains each feature contribution. Its conservative uncertainty band is fitted for this narrow use case, not essays or current models. It is a document model, so do not combine it with `--models` or `--spans`. The general heuristic remains the default.
 
-Add the optional language-model signals (perplexity, Binoculars) to the general profile:
+Add optional language-model diagnostics to the general profile. They download model weights on first use. Neither diagnostic changes the document verdict: the shipped model pair has no validated cutoff for your text.
 
 ```bash
 pip install -e ".[models]"
 adafai detect --file essay.txt --models
 ```
+
+Binoculars reports the raw [reference loss ratio](https://github.com/ahans30/Binoculars/tree/main/binoculars) over at most 512 tokens. `analyze_binoculars(text, threshold=...)` compares the unrounded ratio against a positive, finite cutoff you have validated on the same models and domain. Otherwise `threshold`, `below_threshold` and the legacy `score` are null. A lower ratio is not a probability. Perplexity covers up to 1,024 input tokens and up to 1,024 tokens per sentence for burstiness.
 
 As a library:
 
@@ -107,8 +109,8 @@ touches `docs/`. One-time setup: **Settings → Pages → Source → GitHub Acti
 | **Stylometry** | Lexical diversity (MATTR), sentence-length variance, punctuation entropy, self-repetition, and density of overused AI-tell phrases (*delve, underscore, tapestry, pivotal…*) | none | ✅ |
 | **Unicode forensics** | Formatting diagnostics only. Mixed-script lookalikes are reported within words, not for standalone Greek or Cyrillic text. Formatting is not a vote on authorship. | none | ✅ |
 | **Discourse structure** | The rhetorical scaffold a humanizer pass leaves behind: negation pivots (*not merely X… but rather Y*), rule-of-three lists, self-answered questions (*Slightly creepy? Sure.*), per-paragraph punch-line cadence, paragraph-length uniformity | none | ✅ |
-| **Perplexity + burstiness** | GPTZero's original method: how predictable the text is, and how much that predictability varies between sentences | torch | ✅ |
-| **Binoculars** | Ratio of an observer model's perplexity to observer/performer cross-perplexity. Best-performing zero-shot method published ([Hans et al., ICML 2024](https://arxiv.org/abs/2401.12070)) | torch | ✅ |
+| **Perplexity + burstiness** | How predictable the text is under the chosen model, and how that varies between sentences | torch | ✅ |
+| **Binoculars** | Performer next-token loss divided by observer-to-performer cross-entropy ([Hans et al., ICML 2024](https://arxiv.org/abs/2401.12070)) | torch | ✅ |
 | **Green-list watermark** | Kirchenbauer et al. z-test — **verified interoperable** with the reference implementation | torch | ✅ |
 | **Fast-DetectGPT** | Conditional probability curvature ([Bao et al.](https://arxiv.org/abs/2310.05130)) | torch | 🚧 |
 | **GLTR rank buckets** | Token-rank histogram ([Gehrmann et al.](https://arxiv.org/abs/1906.04043)) | torch | 🚧 |
@@ -172,7 +174,7 @@ proven, not assumed.
 - [x] [Paired HC3 evaluation](benchmarks/README.md) with AUROC, coverage and per-source verdict counts
 - [ ] Evaluate on [RAID](https://arxiv.org/abs/2405.07940) and M4, with enough human examples for low-FPR estimates
 - [x] **Fitted Q&A profile** with development cutoffs and inspectable contributions
-- [ ] **Calibrated thresholds** — per-model-pair Binoculars thresholds instead of the paper's Falcon-specific constant
+- [ ] **Calibrated thresholds** — publish validated cutoffs for specific model pairs and domains. Until then, report raw ratios only
 - [ ] Fast-DetectGPT and GLTR over a shared forward pass
 - [x] Per-sentence scoring for mixed human/AI documents (`adafai.spans`, powers the web UI heatmap)
 - [ ] Anthropic watermark API once the endpoint ships
@@ -188,7 +190,7 @@ adafai/
 ├── discourse.py           # rhetorical-scaffold features, robust to rewriting (no deps)
 ├── spans.py               # per-sentence localization + reasons (no deps)
 ├── perplexity.py          # perplexity + burstiness
-├── binoculars.py          # cross-model perplexity ratio
+├── binoculars.py          # cross-model loss ratio
 ├── detector.py            # ensemble → score + verdict
 ├── cli.py                 # adafai detect [--spans] / adafai watermark
 └── watermark/
@@ -206,6 +208,7 @@ Run the checks:
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
 python tests/test_evaluation.py && python tests/test_hc3.py
+python tests/test_model_signals.py  # optional dependencies enable tensor tests
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```
 

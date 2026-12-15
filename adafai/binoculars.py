@@ -1,23 +1,15 @@
-"""Binoculars (Hans et al., ICML 2024): the current zero-shot SOTA.
+"""Binoculars ratio of losses, not a ratio of exponentiated losses.
 
->90% detection at a 0.01% false-positive rate on ChatGPT-family text in
-the paper, without training on any target-model data. Idea: an
-"observer" LM's perplexity on the text, divided by the cross-perplexity
-between an "performer" LM's predicted next-token distribution and the
-observer's, over the same text. Human text scores high (near 1);
-machine text from a source close to the performer model scores low.
-
-Paper defaults to Falcon-7B / Falcon-7B-Instruct with threshold 0.9015.
-Lighter model pairs (default here) trade some accuracy for speed and
-need their own threshold — see calibrate_threshold().
-
-Reference: https://github.com/ahans30/Binoculars
+See Hans et al. and the reference metrics and detector:
+https://github.com/ahans30/Binoculars/tree/main/binoculars
+A cutoff is specific to the model pair, tokenizer, window and evaluation
+domain. There is no validated cutoff here for DistilGPT2/GPT2.
 """
 import math
 
 _pair_cache: dict[tuple, tuple] = {}
-
-DEFAULT_THRESHOLD = 0.9015  # from the paper; recalibrate for other model pairs
+DEFAULT_THRESHOLD = None
+MAX_TOKENS = 512
 
 
 def _load_pair(observer_name: str, performer_name: str):
@@ -28,16 +20,32 @@ def _load_pair(observer_name: str, performer_name: str):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
     except ImportError as e:
-        raise ImportError(
-            "Binoculars needs torch + transformers: pip install torch transformers"
-        ) from e
+        raise ImportError("Binoculars needs torch + transformers") from e
     tokenizer = AutoTokenizer.from_pretrained(observer_name)
-    observer = AutoModelForCausalLM.from_pretrained(observer_name)
-    performer = AutoModelForCausalLM.from_pretrained(performer_name)
-    observer.eval()
-    performer.eval()
+    other = AutoTokenizer.from_pretrained(performer_name)
+    if tokenizer.get_vocab() != other.get_vocab():
+        raise ValueError("Binoculars requires matching token-to-ID vocabularies")
+    observer = AutoModelForCausalLM.from_pretrained(observer_name).eval()
+    performer = AutoModelForCausalLM.from_pretrained(performer_name).eval()
     _pair_cache[key] = (tokenizer, observer, performer, torch)
     return _pair_cache[key]
+
+
+def _loss_ratio(observer, performer, ids, torch):
+    """Single unpadded sequence. The denominator includes the last position."""
+    if observer.shape != performer.shape or observer.shape[:2] != ids.shape:
+        raise ValueError("The two models must produce matching token and vocabulary dimensions")
+    if ids.shape[1] < 2:
+        return None
+    log_q = torch.log_softmax(performer.float(), dim=-1)
+    actual = ids[:, 1:].unsqueeze(-1)
+    surprise = -log_q[:, :-1].gather(-1, actual).mean().item()
+    p = torch.softmax(observer.float(), dim=-1)
+    cross_entropy = -(p * log_q).sum(dim=-1).mean().item()
+    if not math.isfinite(surprise) or not math.isfinite(cross_entropy) or cross_entropy <= 0:
+        return None
+    ratio = surprise / cross_entropy
+    return ratio if math.isfinite(ratio) else None
 
 
 def binoculars_score(
@@ -45,52 +53,37 @@ def binoculars_score(
     observer_name: str = "distilgpt2",
     performer_name: str = "gpt2",
 ) -> float | None:
-    """Lower = more machine-like. None if text is too short to score."""
+    """Return the raw ratio on up to 512 tokens, or None for unusable data."""
+    if not text.strip():
+        return None
     tokenizer, observer, performer, torch = _load_pair(observer_name, performer_name)
-
-    enc = tokenizer(text, return_tensors="pt", truncation=True, max_length=1024)
-    input_ids = enc["input_ids"]
-    if input_ids.shape[1] < 2:
+    enc = tokenizer(text, return_tensors="pt", truncation=True, max_length=MAX_TOKENS,
+                    padding=False, return_token_type_ids=False)
+    ids = enc["input_ids"]
+    if ids.shape[1] < 2:
         return None
 
-    with torch.no_grad():
-        observer_logits = observer(input_ids).logits[:, :-1, :]
-        performer_logits = performer(input_ids).logits[:, :-1, :]
-        labels = input_ids[:, 1:]
-
-        observer_logp = torch.log_softmax(observer_logits, dim=-1)
-        performer_p = torch.softmax(performer_logits, dim=-1)
-
-        # perplexity(x, observer): observer's surprise at the actual tokens
-        token_logp = observer_logp.gather(-1, labels.unsqueeze(-1)).squeeze(-1)
-        ppl = torch.exp(-token_logp.mean())
-
-        # cross-perplexity: how surprised is the observer by the
-        # performer's full predicted next-token distribution
-        cross_ent_per_pos = -(performer_p * observer_logp).sum(dim=-1)
-        x_ppl = torch.exp(cross_ent_per_pos.mean())
-
-    score = (ppl / x_ppl).item()
-    return score if not math.isnan(score) else None
+    with torch.inference_mode():
+        return _loss_ratio(observer(**enc).logits, performer(**enc).logits, ids, torch)
 
 
 def analyze_binoculars(
     text: str,
     observer_name: str = "distilgpt2",
     performer_name: str = "gpt2",
-    threshold: float = DEFAULT_THRESHOLD,
+    threshold: float | None = DEFAULT_THRESHOLD,
 ) -> dict:
+    """Optionally compare against a user-calibrated cutoff; no pseudo-probability."""
+    if threshold is not None and (not math.isfinite(threshold) or threshold <= 0):
+        raise ValueError("threshold must be finite and positive")
     raw = binoculars_score(text, observer_name, performer_name)
-    if raw is None:
-        return {"raw_score": None, "threshold": threshold, "score": 0.5}
-
-    # Map raw score to [0, 1] AI-likelihood: raw << threshold -> ~1, raw >> threshold -> ~0.
-    # Slope tuned so raw values 0.15 away from threshold saturate.
-    score = 1.0 / (1.0 + math.exp((raw - threshold) / 0.05))
+    below = None if raw is None or threshold is None else raw < threshold
     return {
         "observer": observer_name,
         "performer": performer_name,
-        "raw_score": round(raw, 4),
+        "max_tokens": MAX_TOKENS,
+        "raw_score": raw,
         "threshold": threshold,
-        "score": round(min(max(score, 0.0), 1.0), 4),
+        "below_threshold": below,
+        "score": None,  # No calibrated probability or default ensemble vote.
     }
