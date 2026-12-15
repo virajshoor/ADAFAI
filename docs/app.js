@@ -36,6 +36,7 @@ $("sampleAiBtn").addEventListener("click", () => { input.value = SAMPLE_AI; upda
 $("sampleHumanBtn").addEventListener("click", () => { input.value = SAMPLE_HUMAN; updateCount(); });
 $("clearBtn").addEventListener("click", () => { input.value = ""; updateCount(); results.hidden = true; });
 $("analyzeBtn").addEventListener("click", runAnalysis);
+$("profile").addEventListener("change", () => { results.hidden = true; });
 
 const VERDICT_CLASS = {
   "likely human": "human",
@@ -56,16 +57,14 @@ async function runAnalysis() {
   btn.textContent = "Analyzing…";
   await new Promise((r) => setTimeout(r, 30)); // let the button repaint before heavy work
 
-  const result = analyze(text);
+  const result = analyze(text, $("profile").value);
   renderVerdict(result);
   renderSignals(result);
   const abstained = result.score === null;
   $("reasonsCard").hidden = abstained;
-  $("sentencesCard").hidden = abstained;
-  if (!abstained) {
-    renderWhy(result, text);
-    renderDocument(text, analyzeSpans(text));
-  }
+  $("sentencesCard").hidden = abstained || result.profile === "hc3";
+  if (!abstained) renderWhy(result, text);
+  if (!$("sentencesCard").hidden) renderDocument(text, analyzeSpans(text));
 
   btn.disabled = false;
   btn.textContent = "Analyze";
@@ -91,6 +90,19 @@ function renderVerdict(result) {
 function renderWhy(result, text) {
   const ai = [];
   const human = [];
+  const info = $("profileInfo");
+  const details = result.profile_details;
+  info.hidden = !details;
+  if (details) {
+    info.textContent = `HC3 contributions relative to training averages (logit units; intercept ${details.intercept.toFixed(3)}). The index is uncertain from ${details.human_below} to ${details.ai_above}. Component scores below are descriptive, not votes.`;
+    for (const [key, value] of Object.entries(details.logit_contributions)) {
+      if (!value) continue;
+      (value > 0 ? ai : human).push(`${key.replaceAll("_", " ")}: ${value > 0 ? "+" : ""}${value}`);
+    }
+    $("whyAi").replaceChildren(...ai.map(li));
+    $("whyHuman").replaceChildren(...human.map(li));
+    return;
+  }
   const s = result.signals.stylometry;
   const counts = new Map();
   for (const p of phraseMatches(text)) counts.set(p, (counts.get(p) ?? 0) + 1);

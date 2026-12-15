@@ -165,4 +165,19 @@ const HUMAN_MULTI =
   }
   assert.equal(analyze(HUMAN_MULTI).score, analyze("👩‍💻 " + HUMAN_MULTI).score);
 }
+// Shared with test_hc3.py: includes an exact rounding tie (15.625).
+{
+  const doc = fixture("ai_essay_original.txt");
+  assert.deepEqual(analyze(doc), analyze(doc, "general"));
+  const r = analyze(doc, "hc3");
+  assert.equal(r.score, 0.3523);
+  assert.equal(r.verdict, "uncertain");
+  const details = r.profile_details;
+  const z = Object.values(details.logit_contributions).reduce((a, b) => a + b, details.intercept);
+  assert.ok(Math.abs(1 / (1 + Math.exp(-z)) - r.score) < 0.0002);
+  assert.equal(analyze("too short", "hc3").score, null);
+  assert.equal(analyze("one two three ".repeat(90), "hc3").profile_details, undefined);
+  assert.throws(() => analyze(doc, "not a profile"));
+}
+
 console.log("ok");

@@ -18,7 +18,7 @@ def _cmd_detect(args) -> None:
     text = _read(args)
     if not text.strip():
         sys.exit("no text to analyze")
-    result = analyze(text, use_models=args.models)
+    result = analyze(text, use_models=args.models, profile=args.profile)
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -26,11 +26,19 @@ def _cmd_detect(args) -> None:
 
     print(f"verdict : {result['verdict']}")
     if result["score"] is not None:
-        print(f"score   : {result['score']}  (heuristic index, not a probability)")
+        kind = "HC3 Q&A" if args.profile == "hc3" else "heuristic"
+        print(f"score   : {result['score']}  ({kind} index, not a probability)")
     print(f"words   : {result['word_count']}")
     for flag in result.get("provenance_flags", []):
         print(f"  ! {flag}")
-    print("\nsignals:")
+    details = result.get("profile_details")
+    if details:
+        print(f"\nHC3 contributions (logit units; intercept {details['intercept']:+.4f}):")
+        for name, value in details["logit_contributions"].items():
+            print(f"  {name}: {value:+.4f}")
+        print("\ndescriptive signals (component scores are not used as weights):")
+    else:
+        print("\nsignals:")
     for name, sig in result["signals"].items():
         suffix = "  (formatting only)" if name == "unicode" else ""
         print(f"  {name:12} {sig['score']}{suffix}")
@@ -83,6 +91,8 @@ def main() -> None:
     src = d.add_mutually_exclusive_group(required=True)
     src.add_argument("--file", help="path to a text file, or - for stdin")
     src.add_argument("--text", help="text to analyze")
+    d.add_argument("--profile", choices=("general", "hc3"), default="general",
+                   help="general heuristics (default) or fitted HC3 English Q&A")
     d.add_argument("--models", action="store_true",
                    help="also run perplexity + Binoculars (needs torch, transformers)")
     d.add_argument("--spans", action="store_true",
@@ -102,6 +112,8 @@ def main() -> None:
     w.set_defaults(func=_cmd_watermark)
 
     args = parser.parse_args()
+    if args.command == "detect" and args.profile == "hc3" and (args.models or args.spans):
+        d.error("--profile hc3 is a document model; omit --models and --spans")
     args.func(args)
 
 

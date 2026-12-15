@@ -8,6 +8,7 @@ requires-python = ">=3.10"
 dependencies = []  # core signals are standard-library only
 
 [project.optional-dependencies]
+fit = ["scikit-learn>=1.4"]
 models = ["torch>=2.0", "transformers>=4.46"]
 eval = ["numpy>=1.24", "datasets>=2.14", "torch>=2.0", "transformers>=4.46"]
 

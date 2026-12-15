@@ -102,8 +102,10 @@ def evaluate(data, predict=analyze):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path, help="Local HC3 all.jsonl snapshot")
+    parser.add_argument("--profile", choices=("general", "hc3"), default="general")
     args = parser.parse_args()
-    print(json.dumps(evaluate(read_corpus(args.corpus)), indent=2, sort_keys=True))
+    report = evaluate(read_corpus(args.corpus), lambda t: analyze(t, profile=args.profile))
+    print(json.dumps(report, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

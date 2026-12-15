@@ -37,6 +37,13 @@
       <textarea id="input" spellcheck="false"
         placeholder="Paste any amount of text — a paragraph, an essay, a book. Analysis runs entirely in this tab; nothing ever leaves your device. (Ctrl/Cmd + Enter to analyze)"></textarea>
       <div class="button-row">
+        <label for="profile">Profile</label>
+        <select class="btn" id="profile">
+          <option value="general">General prose (heuristic)</option>
+          <option value="hc3">English Q&amp;A only (fitted on HC3)</option>
+        </select>
+      </div>
+      <div class="button-row">
         <button id="analyzeBtn" class="btn btn-primary">Analyze</button>
         <button id="pasteBtn" class="btn">Paste</button>
         <button id="sampleAiBtn" class="btn btn-ghost">Sample: AI-like</button>
@@ -65,6 +72,7 @@
 
       <div id="reasonsCard" class="card">
         <h2>Why this verdict</h2>
+        <p id="profileInfo" class="muted" hidden></p>
         <div class="why-grid">
           <div>
             <h3 class="why-ai">Points toward AI</h3>
@@ -78,7 +86,7 @@
       </div>
 
       <div class="card">
-        <h2>Signals</h2>
+        <h2>Descriptive signals</h2>
         <p class="muted">The same zero-dependency signals as the <code>adafai</code> CLI. The model-based signals (perplexity, Binoculars, watermarks) need PyTorch and are only in the Python package.</p>
         <div class="signal-grid">
           <div class="signal-card">
@@ -132,6 +140,9 @@
     </section>
 
     <footer class="site-footer">
+      <p>The optional Q&amp;A profile uses coefficients fitted from
+        <a href="https://huggingface.co/datasets/Hello-SimpleAI/HC3">HC3 by Guo et al.</a>
+        under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
       <p>
         <strong>Honest limitations:</strong> heuristic ensemble with unfitted weights — a triage signal, not proof.
         Never use as sole evidence in an academic-integrity or disciplinary decision. These signals target English prose. Paraphrasing and writing in a second language can lead to errors.

@@ -56,7 +56,15 @@ signals:
 Heuristic ensemble with unfitted weights - triage signal, not proof.
 ```
 
-Add the language-model signals (perplexity, Binoculars) when you want more accuracy:
+For long English **question answers similar to HC3**, select the fitted profile in the browser, call `analyze(text, profile="hc3")`, or run:
+
+```bash
+adafai detect --profile hc3 --file answer.txt
+```
+
+It explains each feature contribution. Its conservative uncertainty band is fitted for this narrow use case, not essays or current models. It is a document model, so do not combine it with `--models` or `--spans`. The general heuristic remains the default.
+
+Add the optional language-model signals (perplexity, Binoculars) to the general profile:
 
 ```bash
 pip install -e ".[models]"
@@ -78,7 +86,7 @@ print(result["signals"]["binoculars"])
 ## Web UI
 
 **[https://virajshoor.github.io/ADAFAI/](https://virajshoor.github.io/ADAFAI/)** — paste any amount
-of text and get descriptive metrics. When there is enough evidence, you also get a verdict and a sentence-by-sentence
+of text and get descriptive metrics. In general mode, when there is enough evidence, you also get a verdict and a sentence-by-sentence
 heatmap where clicking a sentence shows exactly *why* it scored what it did
 (named tell-phrases, invisible characters, local diversity, repetition).
 
@@ -150,7 +158,7 @@ proven, not assumed.
 > **Never use ADAFAI as sole evidence in an academic-integrity or disciplinary decision.**
 > No detector on the market — this one included — is accurate enough to justify that.
 
-- **Narrow benchmark, not a guarantee.** The [reproducible English HC3 check](benchmarks/README.md) covers 1,116 held-out question pairs. The heuristic ranked scored examples above chance but made no positive AI calls. Do not treat a low score as proof of human writing.
+- **Narrow benchmark, not a guarantee.** The [reproducible English HC3 check](benchmarks/README.md) covers 1,116 held-out question pairs. On the 2,133 scored answers the fitted profile raised AUROC from 0.801 to 0.963. It flagged 456 of 1,116 machine answers and 4 of 1,116 human answers, with 1,186 uncertain results and 99 abstentions. This is not 96% accuracy. Do not treat a low score as proof of human writing.
 - **Paraphrasing degrades it.** Running AI text through a rewrite (or a "humanizer") defeats the *surface* signals — stylometry drops to zero when sentence lengths, vocabulary, and tell-phrases are all reworked. The discourse signal exists because the rhetorical scaffold (negation pivots, rule-of-three lists, per-paragraph punch lines, even paragraph lengths) usually survives a rewrite that only touches the surface. It moves such text from a false "likely human" to "uncertain" — not to a conviction. Determined rewriting still wins, and watermarks degrade with the text. This is a documented property of the whole field, not a bug specific to ADAFAI.
 - **Scope matters.** The rules target English prose, not code, poetry or other languages. As conservative guardrails, the tool abstains below 150 words, below 80% Latin letters or at 80% repeated trigrams. This is not language identification. Abstentions have no document score and skip model downloads. Metrics remain available for inspection.
 - **Non-native English writers get false positives.** Stylometric and perplexity signals systematically misfire on ESL writing across every tool in this space. If you deploy this in an educational setting without accounting for that, you will disproportionately harm the students least able to contest it.
@@ -163,7 +171,7 @@ proven, not assumed.
 
 - [x] [Paired HC3 evaluation](benchmarks/README.md) with AUROC, coverage and per-source verdict counts
 - [ ] Evaluate on [RAID](https://arxiv.org/abs/2405.07940) and M4, with enough human examples for low-FPR estimates
-- [ ] **Fitted ensemble** — replace hand-picked weights with logistic regression on labeled data
+- [x] **Fitted Q&A profile** with development cutoffs and inspectable contributions
 - [ ] **Calibrated thresholds** — per-model-pair Binoculars thresholds instead of the paper's Falcon-specific constant
 - [ ] Fast-DetectGPT and GLTR over a shared forward pass
 - [x] Per-sentence scoring for mixed human/AI documents (`adafai.spans`, powers the web UI heatmap)
@@ -197,7 +205,7 @@ Run the checks:
 ```bash
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
-python tests/test_evaluation.py
+python tests/test_evaluation.py && python tests/test_hc3.py
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```
 
@@ -215,4 +223,4 @@ Please don't submit PRs that add accuracy claims without measurement to back the
 
 ## License
 
-[MIT](LICENSE) © 2026 Viraj Shoor
+[MIT](LICENSE) © 2026 Viraj Shoor for the software. The two generated HC3 coefficient files are [CC BY-SA 4.0, derived from Guo et al.](benchmarks/README.md#opt-in-fitted-qa-profile).
