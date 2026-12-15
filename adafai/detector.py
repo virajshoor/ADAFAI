@@ -5,9 +5,8 @@ pure standard library. Perplexity and Binoculars need torch+transformers
 and run only with use_models=True.
 
 The weights below are a documented heuristic, NOT fit on labeled data.
-Treat the score as triage, not proof - see README "Limitations". The
-evaluation harness needed to replace these with fitted weights is the
-next milestone on the roadmap.
+Treat the score as triage, not proof - see README "Limitations". See benchmarks/README.md for how to
+measure ranking, verdict counts and abstentions on a paired corpus.
 
 Watermark checks live in adafai.watermark and are deliberately separate:
 a keyed watermark test has a different null hypothesis from style

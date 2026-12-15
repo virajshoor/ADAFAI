@@ -1,0 +1,74 @@
+{
+  "all": {
+    "auroc_scored": 0.800584,
+    "chatgpt_verdicts": {
+      "insufficient evidence": 5,
+      "likely human": 914,
+      "uncertain": 197
+    },
+    "documents": 2232,
+    "human_verdicts": {
+      "insufficient evidence": 94,
+      "likely human": 1002,
+      "uncertain": 20
+    },
+    "scored": 2133
+  },
+  "by_source": {
+    "finance": {
+      "auroc_scored": 0.833965,
+      "chatgpt_verdicts": {
+        "likely human": 250,
+        "uncertain": 62
+      },
+      "documents": 624,
+      "human_verdicts": {
+        "insufficient evidence": 5,
+        "likely human": 305,
+        "uncertain": 2
+      },
+      "scored": 619
+    },
+    "medicine": {
+      "auroc_scored": 0.994083,
+      "chatgpt_verdicts": {
+        "likely human": 9,
+        "uncertain": 4
+      },
+      "documents": 26,
+      "human_verdicts": {
+        "likely human": 13
+      },
+      "scored": 26
+    },
+    "reddit_eli5": {
+      "auroc_scored": 0.772832,
+      "chatgpt_verdicts": {
+        "insufficient evidence": 5,
+        "likely human": 598,
+        "uncertain": 121
+      },
+      "documents": 1448,
+      "human_verdicts": {
+        "insufficient evidence": 88,
+        "likely human": 620,
+        "uncertain": 16
+      },
+      "scored": 1355
+    },
+    "wiki_csai": {
+      "auroc_scored": 0.894844,
+      "chatgpt_verdicts": {
+        "likely human": 57,
+        "uncertain": 10
+      },
+      "documents": 134,
+      "human_verdicts": {
+        "insufficient evidence": 1,
+        "likely human": 64,
+        "uncertain": 2
+      },
+      "scored": 133
+    }
+  }
+}
