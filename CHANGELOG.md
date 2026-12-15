@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fitted English Q&A profile
+
+* Add an opt-in HC3 profile to Python, the CLI and the browser. Report feature contributions and separate uncertain, short and out-of-scope results. The general heuristic remains the default.
+* Add reproducible fitting, development cutoffs, paired test counts and licensing for the generated coefficients. Align browser rounding with Python on exact feature ties.
+
 ### Evaluation
 
 * Add a reproducible, question-separated English HC3 check with exact duplicate exclusion, tie-aware AUROC, abstentions, and per-source decision counts.

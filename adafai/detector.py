@@ -4,7 +4,8 @@ Always-on signals (stylometry, unicode forensics, discourse structure) are
 pure standard library. Perplexity and Binoculars need torch+transformers
 and run only with use_models=True.
 
-The weights below are a documented heuristic, NOT fit on labeled data.
+The default profile uses heuristic weights. The optional HC3 Q&A profile
+uses coefficients fitted on labeled data and a development uncertainty band.
 Treat the score as triage, not proof - see README "Limitations". See benchmarks/README.md for how to
 measure ranking, verdict counts and abstentions on a paired corpus.
 
@@ -44,7 +45,13 @@ def analyze(
     perplexity_model: str = "distilgpt2",
     binoculars_observer: str = "distilgpt2",
     binoculars_performer: str = "gpt2",
+    *,
+    profile: str = "general",
 ) -> dict:
+    if profile not in ("general", "hc3"):
+        raise ValueError("profile must be 'general' or 'hc3'")
+    if profile == "hc3" and use_models:
+        raise ValueError("The HC3 profile cannot be combined with use_models")
     signals = {
         "stylometry": analyze_stylometry(text),
         "unicode": analyze_unicode(text),
@@ -82,6 +89,7 @@ def analyze(
         verdict = "likely AI-generated"
 
     result = {
+        "profile": profile,
         "score": None if reason else round(score, 4),
         "verdict": verdict,
         "word_count": word_count,
@@ -90,6 +98,10 @@ def analyze(
 
     if reason:
         result["note"] = reason + " No authorship score; details are descriptive only."
+    elif profile == "hc3":
+        from adafai.hc3 import classify
+
+        result.update(classify(signals))
     else:
         result["note"] = (
             "Heuristic ensemble with unfitted weights - triage signal, not proof. "

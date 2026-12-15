@@ -147,8 +147,16 @@ function aiPhraseDensity(text, wordCount) {
   return (hits * 1000) / wordCount;
 }
 
-const round2 = (x) => Math.round(x * 100) / 100;
-const round4 = (x) => Math.round(x * 1e4) / 1e4;
+// Python rounds exact decimal ties to even. Binary fractions exactly
+// halfway at d places are odd multiples of 1/2^(d+1), e.g. 11.625.
+function decimalRound(x, d) {
+  if (Number.isInteger(x * 2 ** d - 0.5)) {
+    return 2 * Math.round(x * 10 ** d / 2) / 10 ** d;
+  }
+  return Number(x.toFixed(d));
+}
+const round2 = (x) => decimalRound(x, 2);
+const round4 = (x) => decimalRound(x, 4);
 
 export function analyzeStylometry(text) {
   const w = words(text);
@@ -425,7 +433,43 @@ export function analyzeUnicode(text) {
 
 export const MIN_WORDS_FOR_VERDICT = 150;
 
-export function analyze(text) {
+import { MODEL as HC3 } from "./hc3_weights.js";
+
+function classifyHC3({ stylometry: s, discourse: d }) {
+  const values = {
+    sentence_length_cv: s.sentence_length_cv,
+    lexical_diversity_mattr: s.lexical_diversity_mattr,
+    repeated_trigram_ratio: s.repeated_trigram_ratio,
+    ai_phrase_density_per_1000w: Math.min(20, s.ai_phrase_density_per_1000w),
+    punctuation_entropy: s.punctuation_entropy,
+    negation_pivots_per_1000w: Math.min(20, d.negation_pivots_per_1000w),
+    tricolons_per_1000w: Math.min(20, d.tricolons_per_1000w),
+    self_qa_per_1000w: Math.min(20, d.self_qa_per_1000w),
+  };
+  const terms = {};
+  let z = HC3.intercept;
+  for (const [key, coef] of Object.entries(HC3.coefficients)) {
+    const term = (values[key] - HC3.means[key]) * coef;
+    terms[key] = round4(term);
+    z += term;
+  }
+  const score = round4(1 / (1 + Math.exp(-Math.max(-50, Math.min(z, 50)))));
+  return {
+    score,
+    verdict: score > HC3.ai_above ? "likely AI-generated" :
+      score < HC3.human_below ? "likely human" : "uncertain",
+    note: "Fitted on older HC3 English Q&A. Not validated for essays, other languages or newer models. This index is not proof of authorship.",
+    profile_details: {
+      logit_contributions: terms,
+      intercept: HC3.intercept,
+      human_below: HC3.human_below,
+      ai_above: HC3.ai_above,
+    },
+  };
+}
+
+export function analyze(text, profile = "general") {
+  if (!["general", "hc3"].includes(profile)) throw new Error("Unknown profile");
   const signals = { stylometry: analyzeStylometry(text), unicode: analyzeUnicode(text),
                     discourse: analyzeDiscourse(text) };
   // Discourse is weighted on par with stylometry on purpose: the surface
@@ -455,10 +499,11 @@ export function analyze(text) {
   else if (score < 0.70) verdict = "uncertain";
   else verdict = "likely AI-generated";
 
-  const result = { score: reason ? null : round4(score), verdict, word_count: wordCount, signals };
+  const result = { profile, score: reason ? null : round4(score), verdict, word_count: wordCount, signals };
   result.note = verdict === "insufficient evidence"
     ? reason + " No authorship score; details are descriptive only."
     : "Heuristic ensemble with unfitted weights - triage signal, not proof. Never use as sole evidence in an academic-integrity or disciplinary decision.";
+  if (profile === "hc3" && !reason) Object.assign(result, classifyHC3(signals));
   if (signals.unicode.flags.length) result.provenance_flags = signals.unicode.flags;
   return result;
 }

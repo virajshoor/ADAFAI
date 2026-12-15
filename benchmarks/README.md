@@ -29,3 +29,29 @@ After the evidence-quality fixes, the test split had 2,232 answers, 2,133 scored
 | ChatGPT | 914 | 197 | 0 | 5 |
 
 Raw aggregate output by source is in [heuristic.json](heuristic.json).
+
+## Opt-in fitted Q&A profile
+
+The fitted profile is deliberately **not** the default. It learns how older ChatGPT answers differ from lengthy human answers in two HC3 sources. Neither an index nor a threshold from that distribution is a probability that a particular author used AI.
+
+```bash
+# From the working tree. Fitting rewrites the two generated weights files.
+python -m pip install -e ".[fit]"
+python -m benchmarks.fit_hc3 /tmp/hc3.jsonl
+python -m benchmarks.hc3 /tmp/hc3.jsonl --profile hc3
+python tests/test_hc3.py
+```
+
+* Only `reddit_eli5` and `wiki_csai` enter training or cutoff selection. The [source table](https://github.com/Hello-SimpleAI/chatgpt-comparison-detection#dataset-copyright) lists BSD and CC BY-SA for those upstream sources; sources with unknown or custom terms are excluded from fitting and tuning. The other domains in the aggregate evaluation are out of training scope.
+* A class-balanced logistic regression learns from 4,654 scored training answers. It uses standardized sentence-length variation, lexical diversity, repeated trigrams, punctuation entropy, and four rates per 1,000 words (phrases, pivots, three-part lists and self-answered questions, capped at 20 each). No site names, prompts, raw tokens or domain labels are model inputs. Each reported contribution is relative to the training mean; the sum plus the intercept goes through a logistic function. Feature contributions are rounded for display.
+* Two separate tails are set on 686 scored human and 791 scored ChatGPT development answers. Use the (floor(n/100) + 1)th largest human score and correspondingly smallest machine score, keeping 0.5 inside the uncertain band. Strict comparisons on the four-decimal index keep ties uncertain. The resulting cutoffs are below **0.0724** for likely human and above **0.9664** for likely AI. The nominal 1% cap for each kind of misclassification applies only to scored examples on development, not future data.
+* The 1,116 test pairs never enter fitting or cutoff selection. These are internal test results, not a blind external validation: the same corpus was explored while developing the features. Reproduction used Python 3.12 and scikit-learn 1.8.0. Other solver versions can produce slightly different coefficients. Both runtimes ship the same exported numbers without a scikit-learn runtime dependency.
+
+| Source label | Likely human | Uncertain | Likely AI-generated | Insufficient evidence |
+|---|---:|---:|---:|---:|
+| Human | 475 | 543 | 4 | 94 |
+| ChatGPT | 12 | 643 | 456 | 5 |
+
+On the same 2,133 scored texts AUROC was **0.962864**, up from 0.800584. This does **not** mean 96% accuracy. Only 947/2,232 answers received a directional verdict, and 16 of these were wrong. In particular, the profile flagged 4/1,116 human answers and 456/1,116 ChatGPT answers. Two false positives came from just 67 human Wikipedia answers. Small slices are noisy. See [fitted.json](fitted.json) for the full breakdown. The repository's out-of-domain humanized essay can receive a false “likely human” from this profile; use neither profile as an authorship test.
+
+**Attribution:** The generated numeric parameters in `adafai/_hc3_weights.py` and `docs/hc3_weights.js` are derived by fitting and thresholding the [HC3 dataset by Guo et al. (2023)](https://huggingface.co/datasets/Hello-SimpleAI/HC3), and distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Application and training code remain under the repository's MIT license.
