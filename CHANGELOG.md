@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Language-model diagnostics
+
+* Correct Binoculars to use the performer's next-token loss and the observer-to-performer cross-entropy over all unpadded positions. Reject mismatched vocabularies and unavailable or nonfinite measurements.
+* **Behavior change:** `--models` now reports descriptive measurements without adding uncalibrated votes. Binoculars no longer uses a Falcon cutoff on other models or fabricates a neutral score. Its legacy `score` is null; use `raw_score` and, if explicitly calibrated, `below_threshold`.
+* Use the common sentence splitter for burstiness and handle perplexity overflow without emitting invalid JSON.
+
 ### Fitted English Q&A profile
 
 * Add an opt-in HC3 profile to Python, the CLI and the browser. Report feature contributions and separate uncertain, short and out-of-scope results. The general heuristic remains the default.

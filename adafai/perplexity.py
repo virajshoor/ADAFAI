@@ -1,14 +1,11 @@
-"""Perplexity + burstiness (GPTZero's original method, pre-autumn-2023).
+"""Perplexity and burstiness diagnostics. Both depend on the model and domain.
 
-Requires torch + transformers. Perplexity alone is a weak, model- and
-domain-dependent signal (GPTZero itself dropped it for a fine-tuned
-classifier), so the ensemble in detector.py gives it modest weight and
-Binoculars (binoculars.py) does the heavy lifting.
+The legacy component index is descriptive only, not an ensemble vote.
 """
 import math
-import re
+import statistics
 
-_SENT_RE = re.compile(r"[^.!?]+[.!?]+|[^.!?]+$")
+from adafai.stylometry import _sentences
 
 _model_cache: dict[str, tuple] = {}
 
@@ -40,29 +37,25 @@ def _text_perplexity(text: str, tokenizer, model, torch) -> float:
         return float("nan")
     with torch.no_grad():
         out = model(input_ids, labels=input_ids)
-    return math.exp(out.loss.item())
+    try:
+        value = math.exp(out.loss.item())
+    except OverflowError:
+        return float("nan")
+    return value if math.isfinite(value) else float("nan")
 
 
 def analyze_perplexity(text: str, model_name: str = "distilgpt2") -> dict:
-    """Returns whole-text perplexity and per-sentence burstiness.
-
-    Lower perplexity + lower burstiness (std dev of per-sentence
-    perplexity) is the historical AI-text signature. Thresholds are
-    domain-dependent; calibrate `ai_likelihood` against your own corpus
-    before trusting it in isolation.
-    """
+    """First 1,024 tokens of the text and up to 1,024 per sentence."""
     tokenizer, model, torch = _load(model_name)
 
     whole_ppl = _text_perplexity(text, tokenizer, model, torch)
 
-    sentences = [s.strip() for s in _SENT_RE.findall(text) if s.strip()]
+    sentences = _sentences(text)
     sent_ppls = [_text_perplexity(s, tokenizer, model, torch) for s in sentences]
     sent_ppls = [p for p in sent_ppls if not math.isnan(p)]
 
     if len(sent_ppls) >= 2:
-        mean = sum(sent_ppls) / len(sent_ppls)
-        var = sum((p - mean) ** 2 for p in sent_ppls) / len(sent_ppls)
-        burstiness = math.sqrt(var)
+        burstiness = statistics.pstdev(sent_ppls)
     else:
         burstiness = float("nan")
 
@@ -74,6 +67,7 @@ def analyze_perplexity(text: str, model_name: str = "distilgpt2") -> dict:
 
     return {
         "model": model_name,
+        "max_tokens_per_input": 1024,
         "perplexity": round(whole_ppl, 2) if not math.isnan(whole_ppl) else None,
         "burstiness": round(burstiness, 2) if not math.isnan(burstiness) else None,
         "score": round(min(max(score, 0.0), 1.0), 4),
