@@ -8,9 +8,13 @@ overused "AI-tell" words (delve, underscore, tapestry, ...).
 """
 import math
 import re
+import unicodedata
 from collections import Counter
 
-_WORD_RE = re.compile(r"[A-Za-z']+")
+# Treat a contraction as one word, never count punctuation on its own.
+# Match the original text before case folding to preserve span offsets.
+_LETTERS = r"(?:[^\W\d_][\u0300-\u036f]*)+"
+_WORD_RE = re.compile(rf"{_LETTERS}(?:['’]{_LETTERS})*")
 _SENT_RE = re.compile(r"[^.!?]+[.!?]+|[^.!?]+$")
 _PUNCT_CHARS = ".,;:!?—–-\"'()"
 
@@ -48,8 +52,26 @@ AI_TELL_PHRASES = [
 ]
 
 
+def _normalize(text: str) -> str:
+    return unicodedata.normalize("NFC", text).lower().replace("’", "'")
+
+
 def _words(text: str) -> list[str]:
-    return _WORD_RE.findall(text.lower())
+    return _WORD_RE.findall(_normalize(text))
+
+
+# Consume the longest matching phrase first. Nested hits (e.g. "delve"
+# inside "delve into") are a single observation, not independent evidence.
+_PHRASE_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(
+        re.escape(p).replace(r"\ ", r"\s+")
+        for p in sorted(AI_TELL_PHRASES, key=len, reverse=True)
+    ) + r")(?!\w)"
+)
+
+
+def phrase_matches(text: str) -> list[str]:
+    return [" ".join(m.group().split()) for m in _PHRASE_RE.finditer(_normalize(text))]
 
 
 def _protect(text: str) -> str:
@@ -63,7 +85,7 @@ def _sentence_spans(text: str) -> list[tuple[int, int, str]]:
     the placeholder swap is 1:1, so protection never moves a character."""
     protected = _protect(text)
     return [
-        (m.start(), m.end(), m.group(0).replace(_PLACEHOLDER, ".").strip())
+        (m.start(), m.end(), text[m.start():m.end()].strip())
         for m in _SENT_RE.finditer(protected)
         if m.group(0).strip()
     ]
@@ -142,8 +164,7 @@ def ai_phrase_density(text: str, word_count: int) -> float:
     """AI-tell phrase hits per 1000 words."""
     if word_count == 0:
         return 0.0
-    low = text.lower()
-    hits = sum(low.count(p) for p in AI_TELL_PHRASES)
+    hits = len(phrase_matches(text))
     return hits * 1000 / word_count
 
 

@@ -31,7 +31,7 @@ the conservative direction, matching the rest of the package.
 import math
 import re
 
-from adafai.stylometry import _sentences, _words
+from adafai.stylometry import _normalize, _sentences, _words
 
 PUNCH_LINE_MAX_WORDS = 10   # a paragraph-final sentence this short reads as a zinger
 SELF_QA_MAX_ANSWER_WORDS = 5  # an answer this short to one's own question is the tic
@@ -56,7 +56,7 @@ def negation_pivots(text: str) -> list[str]:
     """Matched pivot constructions. Hits are per pattern, not per sentence:
     "not merely a matter of convenience; it has become" matches twice, once
     for each construction it contains."""
-    low = text.lower()
+    low = _normalize(text)
     return [m.group(0) for r in NEGATION_PIVOT_RES for m in r.finditer(low)]
 
 

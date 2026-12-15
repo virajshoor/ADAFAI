@@ -1,8 +1,8 @@
 import {
   analyze,
   analyzeSpans,
-  AI_TELL_PHRASES,
-  MIN_WORDS_FOR_VERDICT,
+  phraseMatches,
+  wordCount,
 } from "./detector.js";
 
 const $ = (id) => document.getElementById(id);
@@ -12,10 +12,6 @@ const results = $("results");
 const SAMPLE_AI = `In today's world, it is important to note that technology plays a pivotal role in shaping the intricate landscape of modern education. Furthermore, this cutting-edge report will delve into the myriad ways in which artificial intelligence can bolster learning outcomes and unlock the potential of every student. Moreover, it is crucial to underscore the robust interplay between educators and these seamlessly integrated tools. The rich tapestry of digital resources stands as a testament to human ingenuity, and navigating the complexities of this paradigm shift requires a holistic approach. When it comes to assessment, these platforms facilitate meticulous feedback at unprecedented scale, illuminating pathways that were previously obscured. On the other hand, critics argue that over-reliance on such systems may erode critical thinking. Notably, the commendable efforts of early adopters serve as a beacon for institutions still hesitant to embrace change. In conclusion, the vibrant ecosystem of educational technology represents a game-changer, and its transformative impact underscores the importance of thoughtful implementation for generations to come.\u200b`;
 
 const SAMPLE_HUMAN = `okay so we finally got the apartment sorted. Took THREE trips to the hardware store because I kept buying the wrong size anchors, which, yeah. my bad. The shelves are up now though and honestly they look decent?? not perfect, one of them tilts a little if you put anything heavy on the left side, but whatever. Jess came over saturday and we painted the kitchen that green color she kept texting me about. it dried darker than the sample card. neither of us love it. we're keeping it anyway because repainting sounds like a nightmare and rent's due. oh and the landlord still hasn't answered about the leak under the sink - classic. I put a bucket there, problem "solved". If you're visiting next month just know the couch is also the guest bed and it squeaks. bring coffee, the machine here is ancient and makes this horrible grinding noise but it works. mostly.`;
-
-function wordCount(text) {
-  return (text.toLowerCase().match(/[A-Za-z']+/g) ?? []).length;
-}
 
 function updateCount() {
   const n = wordCount(input.value);
@@ -61,12 +57,15 @@ async function runAnalysis() {
   await new Promise((r) => setTimeout(r, 30)); // let the button repaint before heavy work
 
   const result = analyze(text);
-  const spans = analyzeSpans(text);
-
   renderVerdict(result);
-  renderWhy(result, text);
   renderSignals(result);
-  renderDocument(text, spans);
+  const abstained = result.score === null;
+  $("reasonsCard").hidden = abstained;
+  $("sentencesCard").hidden = abstained;
+  if (!abstained) {
+    renderWhy(result, text);
+    renderDocument(text, analyzeSpans(text));
+  }
 
   btn.disabled = false;
   btn.textContent = "Analyze";
@@ -80,8 +79,8 @@ function renderVerdict(result) {
   const badge = $("verdictBadge");
   badge.className = `verdict-badge ${cls}`;
   badge.textContent = result.verdict;
-  $("verdictScore").textContent = `score ${result.score.toFixed(2)}`;
-  $("verdictWords").textContent = `${result.word_count.toLocaleString()} words · 0 = human, 1 = AI`;
+  $("verdictScore").textContent = result.score === null ? "No score" : `index ${result.score.toFixed(2)}`;
+  $("verdictWords").textContent = `${result.word_count.toLocaleString()} words · not a probability`;
   $("verdictNote").textContent = result.note;
 
   const flags = result.provenance_flags ?? [];
@@ -93,12 +92,9 @@ function renderWhy(result, text) {
   const ai = [];
   const human = [];
   const s = result.signals.stylometry;
-  const u = result.signals.unicode;
-
-  const low = text.toLowerCase();
-  const hits = AI_TELL_PHRASES
-    .map((p) => [p, low.split(p).length - 1])
-    .filter(([, n]) => n > 0)
+  const counts = new Map();
+  for (const p of phraseMatches(text)) counts.set(p, (counts.get(p) ?? 0) + 1);
+  const hits = [...counts]
     .sort((a, b) => b[1] - a[1]);
   if (hits.length) {
     const shown = hits.slice(0, 6).map(([p, n]) => `${p} ×${n}`).join(", ");
@@ -127,15 +123,6 @@ function renderWhy(result, text) {
     human.push("no repeated word trigrams");
   }
 
-  for (const f of u.flags) ai.push(`provenance artifact: ${f}`);
-  if (Object.keys(u.invisible_characters).length === 0) human.push("no invisible characters or lookalike glyphs");
-
-  const t = u.typography;
-  if (t.curly_quote_ratio !== null) {
-    if (t.curly_quote_ratio > 0.9) ai.push(`${Math.round(t.curly_quote_ratio * 100)}% curly quotes (keyboards produce straight ones — weak signal, autocorrect does this too)`);
-    else human.push("plain keyboard typography");
-  }
-
   // Discourse structure: the rhetorical scaffold a humanizer pass leaves behind.
   const d = result.signals.discourse;
   if (d.negation_pivots_per_1000w >= 5) {
@@ -162,10 +149,6 @@ function renderWhy(result, text) {
     else human.push(`lumpy paragraph lengths (CV ${d.paragraph_length_cv})`);
   }
 
-  if (result.word_count < MIN_WORDS_FOR_VERDICT) {
-    ai.length = 0;
-    ai.push(`below the ${MIN_WORDS_FOR_VERDICT}-word floor — not enough text for any statistical claim`);
-  }
   if (!ai.length) ai.push("nothing — no signal fired above its threshold");
   if (!human.length) human.push("nothing stood out as human-typical");
 
@@ -253,7 +236,7 @@ function renderDocument(text, spans) {
 function highlightClass(s) {
   const artifact = s.reasons.some((r) => r.includes("invisible character") || r.includes("lookalike character") || r.includes("exotic space"));
   if (s.low_confidence) return "hl-lc";
-  if (artifact) return "hl-high hl-artifact";
+  if (artifact) return "hl-artifact";
   if (s.score >= 0.6) return "hl-high";
   if (s.score >= 0.35) return "hl-med";
   if (s.score >= 0.15) return "hl-low";

@@ -24,7 +24,7 @@ ADAFAI takes the opposite stance:
 
 - **Every signal is separable and inspectable.** You get each component score, not just a verdict.
 - **Watermark detection is kept separate from statistical guessing.** A green-list z-test is a cryptographic result with a real p-value. Blending it into a vibes-based average would throw away the only part that can actually be *proven*.
-- **It refuses to answer when it can't.** Under 150 words, you get `insufficient evidence`, not a confident number.
+- **It can abstain.** Under 150 words, with mostly repetitive text, or with too little Latin script, the verdict is `insufficient evidence` and the document score is `null`.
 - **The limitations are in the README, not buried.** [Read them](#honest-limitations) before you use this on a real person.
 
 ---
@@ -40,18 +40,18 @@ pip install -e .
 The core signals are **standard library only** — no dependencies, no model downloads:
 
 ```bash
-adafai detect --file essay.txt
+adafai detect --file tests/fixtures/ai_essay_original.txt
 ```
 
 ```
-verdict : likely AI-generated
-score   : 0.78  (0 = human, 1 = AI)
-words   : 412
+verdict : uncertain
+score   : 0.3999  (heuristic index, not a probability)
+words   : 960
 
 signals:
-  stylometry   0.81
-  unicode      0.45
-  discourse    0.62
+  stylometry   0.1643
+  unicode      0.0  (formatting only)
+  discourse    0.6019
 
 Heuristic ensemble with unfitted weights - triage signal, not proof.
 ```
@@ -78,7 +78,7 @@ print(result["signals"]["binoculars"])
 ## Web UI
 
 **[https://virajshoor.github.io/ADAFAI/](https://virajshoor.github.io/ADAFAI/)** — paste any amount
-of text and get the verdict, the signal breakdown, and a sentence-by-sentence
+of text and get descriptive metrics. When there is enough evidence, you also get a verdict and a sentence-by-sentence
 heatmap where clicking a sentence shows exactly *why* it scored what it did
 (named tell-phrases, invisible characters, local diversity, repetition).
 
@@ -97,7 +97,7 @@ touches `docs/`. One-time setup: **Settings → Pages → Source → GitHub Acti
 | Signal | What it measures | Deps | Status |
 |---|---|:--:|:--:|
 | **Stylometry** | Lexical diversity (MATTR), sentence-length variance, punctuation entropy, self-repetition, and density of overused AI-tell phrases (*delve, underscore, tapestry, pivotal…*) | none | ✅ |
-| **Unicode forensics** | Zero-width characters, exotic spaces, mixed-script homoglyphs, typographic polish. *Provenance*, not style — low recall, high precision | none | ✅ |
+| **Unicode forensics** | Formatting diagnostics only. Mixed-script lookalikes are reported within words, not for standalone Greek or Cyrillic text. Formatting is not a vote on authorship. | none | ✅ |
 | **Discourse structure** | The rhetorical scaffold a humanizer pass leaves behind: negation pivots (*not merely X… but rather Y*), rule-of-three lists, self-answered questions (*Slightly creepy? Sure.*), per-paragraph punch-line cadence, paragraph-length uniformity | none | ✅ |
 | **Perplexity + burstiness** | GPTZero's original method: how predictable the text is, and how much that predictability varies between sentences | torch | ✅ |
 | **Binoculars** | Ratio of an observer model's perplexity to observer/performer cross-perplexity. Best-performing zero-shot method published ([Hans et al., ICML 2024](https://arxiv.org/abs/2401.12070)) | torch | ✅ |
@@ -152,9 +152,9 @@ proven, not assumed.
 
 - **No benchmark numbers yet.** The ensemble weights are a documented heuristic, not fitted on labeled data. Building the evaluation harness is the [next milestone](#roadmap). Until then, treat the score as triage. Anyone publishing accuracy claims without measurement is guessing, and we'd rather say so than invent a number.
 - **Paraphrasing degrades it.** Running AI text through a rewrite (or a "humanizer") defeats the *surface* signals — stylometry drops to zero when sentence lengths, vocabulary, and tell-phrases are all reworked. The discourse signal exists because the rhetorical scaffold (negation pivots, rule-of-three lists, per-paragraph punch lines, even paragraph lengths) usually survives a rewrite that only touches the surface. It moves such text from a false "likely human" to "uncertain" — not to a conviction. Determined rewriting still wins, and watermarks degrade with the text. This is a documented property of the whole field, not a bug specific to ADAFAI.
-- **Short text is unscoreable.** Below 150 words the tool abstains by design.
+- **Scope matters.** The rules target English prose, not code, poetry or other languages. As conservative guardrails, the tool abstains below 150 words, below 80% Latin letters or at 80% repeated trigrams. This is not language identification. Abstentions have no document score and skip model downloads. Metrics remain available for inspection.
 - **Non-native English writers get false positives.** Stylometric and perplexity signals systematically misfire on ESL writing across every tool in this space. If you deploy this in an educational setting without accounting for that, you will disproportionately harm the students least able to contest it.
-- **Edited human text trips the typography signal.** Word processors autocorrect straight quotes into curly ones, which is why that signal is weighted low.
+- **Formatting cannot identify an author.** The Unicode diagnostic and legacy `provenance_flags` field describe characters, including ordinary emoji joiners and smart quotes. They do not directly raise a document or sentence score. Phrases count once per nonoverlapping match, preferring the longest complete phrase. Apostrophes inside contractions do not split words.
 - **Per-sentence scores are navigation hints, not mini-verdicts.** They exist to show *where* the document-level signals concentrate. A flagged sentence is a reason to look closer, not evidence about that sentence.
 
 ---
@@ -195,7 +195,7 @@ Run the checks:
 
 ```bash
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
-python tests/test_spans.py && python tests/test_discourse.py
+python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```
 

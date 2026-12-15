@@ -58,12 +58,12 @@
       </div>
 
       <div id="provenance" class="card provenance" hidden>
-        <h2>Provenance findings</h2>
-        <p class="muted">These are character-level artifacts of how the text was produced — far stronger evidence than any statistical score.</p>
+        <h2>Formatting observations</h2>
+        <p class="muted">Joiners, spacing and mixed scripts can have ordinary causes. These details are not used to judge authorship.</p>
         <ul id="provenanceList"></ul>
       </div>
 
-      <div class="card">
+      <div id="reasonsCard" class="card">
         <h2>Why this verdict</h2>
         <div class="why-grid">
           <div>
@@ -90,7 +90,7 @@
           </div>
           <div class="signal-card">
             <div class="signal-head">
-              <h3>Unicode forensics</h3>
+              <h3>Formatting only</h3>
               <span id="unicodeScore" class="signal-score"></span>
             </div>
             <dl id="unicodeMetrics" class="metrics"></dl>
@@ -105,7 +105,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div id="sentencesCard" class="card">
         <div class="highlight-head">
           <h2>Sentence-by-sentence</h2>
           <div class="highlight-controls">
@@ -134,8 +134,7 @@
     <footer class="site-footer">
       <p>
         <strong>Honest limitations:</strong> heuristic ensemble with unfitted weights — a triage signal, not proof.
-        Never use as sole evidence in an academic-integrity or disciplinary decision. Paraphrased AI text defeats
-        every detector in this space, and non-native English writing draws false positives from all of them.
+        Never use as sole evidence in an academic-integrity or disciplinary decision. These signals target English prose. Paraphrasing and writing in a second language can lead to errors.
         <a href="https://github.com/virajshoor/ADAFAI#honest-limitations" target="_blank" rel="noopener">Read the full limitations</a>.
       </p>
     </footer>

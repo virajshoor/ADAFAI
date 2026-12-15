@@ -10,18 +10,18 @@ ensemble (adafai.stylometry, adafai.unicode_forensics), computed locally:
 
   - AI-tell phrase hits inside the sentence itself
   - invisible characters / homoglyphs / exotic spaces inside the sentence
-    (provenance artifacts - one hit outweighs every statistical term)
+    (reported separately, not counted as authorship evidence)
   - lexical diversity and trigram repetition over a word window centered on
     the sentence, because a lone sentence is too short for those measures
   - the sentence-visible slice of the discourse signal (adafai.discourse):
     negation pivots, rule-of-three lists, self-answered questions
-  - typographic polish (em dash / curly quotes) - weak, as everywhere else
+  - typographic polish (em dash / curly quotes), reported for context
 
 Every threshold is a documented heuristic in the same style as detector.py;
 nothing here is fitted on labeled data. Span scores answer "where should a
 human look closer", never "this sentence is AI". Sentences under
 MIN_WORDS_LOCAL words carry almost no statistical signal and are returned
-with low_confidence=True unless a provenance artifact fired.
+with low_confidence=True even when a formatting artifact is present.
 """
 from bisect import bisect_left
 
@@ -31,13 +31,15 @@ from adafai.discourse import (
     TRICOLON_RE,
 )
 from adafai.stylometry import (
-    AI_TELL_PHRASES,
+    _normalize,
+    _words,
+    phrase_matches,
     _WORD_RE,
     _sentence_spans,
     mattr,
     repeated_trigram_ratio,
 )
-from adafai.unicode_forensics import EXOTIC_SPACES, HOMOGLYPHS, INVISIBLE
+from adafai.unicode_forensics import EXOTIC_SPACES, INVISIBLE, _mixed_homoglyphs
 
 MIN_WORDS_LOCAL = 8
 CONTEXT_WORDS = 100  # word window centered on the sentence for diversity/repetition
@@ -58,19 +60,20 @@ def analyze_spans(text: str) -> dict:
     in place without re-tokenizing.
     """
     spans = _sentence_spans(text)
-    word_matches = list(_WORD_RE.finditer(text.lower()))
-    words = [m.group(0) for m in word_matches]
+    word_matches = list(_WORD_RE.finditer(text))
+    words = [_normalize(m.group(0)) for m in word_matches]
     word_starts = [m.start() for m in word_matches]
     half = CONTEXT_WORDS // 2
 
     sentences = []
     for i, (start, end, sent) in enumerate(spans):
-        low = sent.lower()
-        n_words = len(_WORD_RE.findall(low))
+        low = _normalize(sent)
+        n_words = len(_words(sent))
         reasons = []
 
-        phrase_hits = sorted({p for p in AI_TELL_PHRASES if p in low})
-        hits = sum(low.count(p) for p in AI_TELL_PHRASES)
+        matches = phrase_matches(sent)
+        phrase_hits = sorted(set(matches))
+        hits = len(matches)
 
         i0 = bisect_left(word_starts, start)
         i1 = bisect_left(word_starts, end)
@@ -80,7 +83,7 @@ def analyze_spans(text: str) -> dict:
 
         invisible = _present(sent, INVISIBLE)
         exotic = _present(sent, EXOTIC_SPACES)
-        homoglyphs = _present(sent, HOMOGLYPHS)
+        homoglyphs = [(k, v["count"]) for k, v in _mixed_homoglyphs(sent).items()]
         typo = sum(sent.count(c) for c in _CURLY_QUOTES) + sent.count("—")
 
         # Sentence-visible slice of the discourse signal (adafai.discourse):
@@ -96,36 +99,23 @@ def analyze_spans(text: str) -> dict:
         phrase_term = min(hits / 2.0, 1.0)          # 2+ tells in one sentence = max
         diversity_term = max(0.0, (0.75 - diversity) / 0.75)   # as document-level
         rep_term = min(rep / 0.15, 1.0)                        # as document-level
-        typo_term = 1.0 if typo else 0.0
 
         score = (
             0.40 * phrase_term
             + 0.20 * diversity_term
             + 0.20 * rep_term
-            + 0.10 * typo_term
             + 0.10 * (1.0 if pivots else 0.0)
             + 0.10 * (1.0 if tricolon else 0.0)
             + 0.10 * (1.0 if self_qa else 0.0)
         )
-        artifact = False
-        if invisible:
-            score = max(score, 0.85)
-            artifact = True
-        if homoglyphs:
-            score = max(score, 0.90)
-            artifact = True
-        if exotic:
-            score = min(1.0, score + 0.15)
-            artifact = True
-
         if phrase_hits:
             shown = ", ".join(f"'{p}'" for p in phrase_hits[:4])
             more = f" (+{len(phrase_hits) - 4} more)" if len(phrase_hits) > 4 else ""
             reasons.append(f"AI-tell phrase{'s' if len(phrase_hits) > 1 else ''}: {shown}{more}")
         for name, c in invisible:
-            reasons.append(f"invisible character {name} x{c} - anomalous in typed text")
+            reasons.append(f"invisible character {name} x{c} (formatting only)")
         for name, c in homoglyphs:
-            reasons.append(f"lookalike character {name} x{c} - possible detector evasion")
+            reasons.append(f"lookalike character {name} x{c} within a mixed-script word")
         for name, c in exotic:
             reasons.append(f"exotic space character {name} x{c}")
         if diversity_term > 0 and len(ctx) >= 30:
@@ -142,9 +132,9 @@ def analyze_spans(text: str) -> dict:
         if tricolon:
             reasons.append("rule-of-three list ('X, Y, and Z') - a discourse-level AI tell")
         if self_qa:
-            reasons.append("self-answered question - fake conversational voice")
+            reasons.append("self-answered question")
         if typo:
-            reasons.append("typographic polish (em dash / curly quotes) - weak signal")
+            reasons.append("typographic polish (em dash / curly quotes) (formatting only)")
         if not reasons:
             reasons.append("no AI signals in this sentence")
 
@@ -154,7 +144,7 @@ def analyze_spans(text: str) -> dict:
             "text": sent,
             "word_count": n_words,
             "score": round(min(max(score, 0.0), 1.0), 4),
-            "low_confidence": n_words < MIN_WORDS_LOCAL and not artifact,
+            "low_confidence": n_words < MIN_WORDS_LOCAL,
             "reasons": reasons,
         })
 
