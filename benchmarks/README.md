@@ -55,3 +55,32 @@ python tests/test_hc3.py
 On the same 2,133 scored texts AUROC was **0.962864**, up from 0.800584. This does **not** mean 96% accuracy. Only 947/2,232 answers received a directional verdict, and 16 of these were wrong. In particular, the profile flagged 4/1,116 human answers and 456/1,116 ChatGPT answers. Two false positives came from just 67 human Wikipedia answers. Small slices are noisy. See [fitted.json](fitted.json) for the full breakdown. The repository's out-of-domain humanized essay can receive a false “likely human” from this profile; use neither profile as an authorship test.
 
 **Attribution:** The generated numeric parameters in `adafai/_hc3_weights.py` and `docs/hc3_weights.js` are derived by fitting and thresholding the [HC3 dataset by Guo et al. (2023)](https://huggingface.co/datasets/Hello-SimpleAI/HC3), and distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Application and training code remain under the repository's MIT license.
+
+## Optional external detector comparison
+
+The peer is [OpenAI's RoBERTa-base GPT-2 output detector](https://huggingface.co/openai-community/roberta-base-openai-detector) (MIT), not an OpenAI service or a current commercial detector. The model targets GPT-2 text, not current AI writing. We never use its outputs as truth. Its inputs stay local. To reproduce with the exact model, separately download approximately 500 MB of verified files into an otherwise empty directory:
+
+```bash
+python -m pip install -e ".[models]"
+mkdir -p /tmp/adafai-peer
+for f in config.json tokenizer.json tokenizer_config.json merges.txt vocab.json model.safetensors; do
+  curl -fL "https://huggingface.co/openai-community/roberta-base-openai-detector/resolve/6cba99c003b711c7fe94f8a3aa2be35a792cb6fa/$f" -o "/tmp/adafai-peer/$f"
+done
+python -m benchmarks.peer /tmp/hc3.jsonl /tmp/adafai-peer
+adafai detect --profile hc3 --peer-dir /tmp/adafai-peer --file answer.txt
+```
+
+The loader requires known SHA-256 hashes, offline mode, safe tensor weights and the expected label order. The peer reads at most 512 tokens. Installations without the optional files do not load it. We used PyTorch 2.7.1 CPU, Transformers 4.57.6 and batches of four in the comparison. Floating point results may vary slightly.
+
+For each of development and test, sort eligible ELI5 and Wikipedia pairs by the normalized human-answer digest and then the generated-answer digest; take 128 pairs from each. Preserve ADAFAI's normal abstentions. Compare all methods on the same scored texts, and additionally report the standalone peer on every text. Combine a fitted HC3 index and the peer's “Fake” output by equal weighting only if both fall strictly on the same side of 0.5. Otherwise return 0.5 (uncertain). Apply the HC3 tail rule to the development sample only, with an uncertainty band at least as wide as [0.25, 0.75].
+
+On this **small, exploratory** 128-pair test subset, 242 of 256 answers received a score.
+
+| Method | AUROC on those same 242 answers |
+|---|---:|
+| General rules | 0.782141 |
+| Fitted HC3 | 0.940310 |
+| Local RoBERTa alone | 0.999931 |
+| HC3 with peer agreement | 0.987767 |
+
+RoBERTa alone ranked these answers best. The optional agreement rule improved over HC3 alone, not over standalone RoBERTa. Using the development rule, the combined profile called 107/128 generated answers likely AI and flagged 0/128 human answers, versus 51 and 1 without the peer. The combined profile returned 38 uncertain and 14 insufficient-evidence results. Zero observed false positives here does **not** establish zero risk. The peer was selected and inspected on this corpus; pretraining overlap cannot be ruled out. Do not extrapolate to new models or paraphrases. See [peer.json](peer.json) for exact counts.

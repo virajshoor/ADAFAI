@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Local peer comparison
+
+* Add a checksum-pinned, offline RoBERTa comparison for HC3 in Python and the CLI. Make opposing directions uncertain and preserve input-quality abstentions.
+* Report same-text AUROC for the heuristic, fitted, standalone peer and combined methods; keep development and test samples separate.
+
 ### Language-model diagnostics
 
 * Correct Binoculars to use the performer's next-token loss and the observer-to-performer cross-entropy over all unpadded positions. Reject mismatched vocabularies and unavailable or nonfinite measurements.

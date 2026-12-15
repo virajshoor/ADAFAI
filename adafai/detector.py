@@ -47,9 +47,12 @@ def analyze(
     binoculars_performer: str = "gpt2",
     *,
     profile: str = "general",
+    peer_dir: str | None = None,
 ) -> dict:
     if profile not in ("general", "hc3"):
         raise ValueError("profile must be 'general' or 'hc3'")
+    if peer_dir is not None and profile != "hc3":
+        raise ValueError("peer_dir requires the HC3 profile")
     if profile == "hc3" and use_models:
         raise ValueError("The HC3 profile cannot be combined with use_models")
     signals = {
@@ -100,6 +103,10 @@ def analyze(
         from adafai.hc3 import classify
 
         result.update(classify(signals))
+        if peer_dir is not None:
+            from adafai.peer import add_comparison
+
+            add_comparison(result, text, peer_dir)
     else:
         result["note"] = (
             "Heuristic ensemble with unfitted weights - triage signal, not proof. "

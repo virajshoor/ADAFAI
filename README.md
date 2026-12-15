@@ -64,6 +64,8 @@ adafai detect --profile hc3 --file answer.txt
 
 It explains each feature contribution. Its conservative uncertainty band is fitted for this narrow use case, not essays or current models. It is a document model, so do not combine it with `--models` or `--spans`. The general heuristic remains the default.
 
+For a second opinion on similar Q&A, Python users can supply a [verified local RoBERTa detector](benchmarks/README.md#optional-external-detector-comparison) via `--profile hc3 --peer-dir /path/to/files` or `analyze(text, profile="hc3", peer_dir="/path/to/files")`. It never uploads text. If the two indices disagree about direction, ADAFAI returns uncertain. On a 128-pair subset the combination beat HC3 alone at ranking but not standalone RoBERTa. This option requires the separately downloaded file set and `.[models]`.
+
 Add optional language-model diagnostics to the general profile. They download model weights on first use. Neither diagnostic changes the document verdict: the shipped model pair has no validated cutoff for your text.
 
 ```bash
@@ -207,7 +209,7 @@ Run the checks:
 ```bash
 python tests/test_stylometry.py && python tests/test_unicode_forensics.py && python tests/test_kirchenbauer.py
 python tests/test_spans.py && python tests/test_discourse.py && python tests/test_evidence.py
-python tests/test_evaluation.py && python tests/test_hc3.py
+python tests/test_evaluation.py && python tests/test_hc3.py && python tests/test_peer.py
 python tests/test_model_signals.py  # optional dependencies enable tensor tests
 node tests/test_web_ui.mjs   # browser-port parity behaviors
 ```

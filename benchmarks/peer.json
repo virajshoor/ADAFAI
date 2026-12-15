@@ -1,0 +1,40 @@
+{
+  "common_documents": 242,
+  "cutoffs": {
+    "ai_above": 0.75,
+    "human_below": 0.25
+  },
+  "general_auroc_common": 0.782141,
+  "hc3": {
+    "auroc_scored": 0.94031,
+    "chatgpt_verdicts": {
+      "likely AI-generated": 51,
+      "likely human": 3,
+      "uncertain": 74
+    },
+    "documents": 256,
+    "human_verdicts": {
+      "insufficient evidence": 14,
+      "likely AI-generated": 1,
+      "likely human": 55,
+      "uncertain": 58
+    },
+    "scored": 242
+  },
+  "hc3_with_peer": {
+    "auroc_scored": 0.987767,
+    "chatgpt_verdicts": {
+      "likely AI-generated": 107,
+      "uncertain": 21
+    },
+    "documents": 256,
+    "human_verdicts": {
+      "insufficient evidence": 14,
+      "likely human": 97,
+      "uncertain": 17
+    },
+    "scored": 242
+  },
+  "peer_auroc_all": 0.999939,
+  "peer_auroc_common": 0.999931
+}
